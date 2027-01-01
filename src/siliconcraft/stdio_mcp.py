@@ -14,6 +14,7 @@ from . import __version__
 from .local_doctor import run_doctor
 from .local_karaoke import (
     ALLOWED_KARAOKE_THEMES,
+    build_local_whisper_commands,
     build_offline_karaoke_pack,
     write_karaoke_pack_files,
 )
@@ -47,7 +48,7 @@ STDIO_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "generate_offline_karaoke_captions",
-        "description": "100% offline Word-Level Karaoke Caption Engine (zero network, zero API key; replaces Submagic $19-$39/mo). Reads local .srt/.vtt/script and writes active-word pop .ass, editable Resolve per-word highlight .fcpxml 1.10, Fusion Text+ .setting & Word Timing JSON.",
+        "description": "100% offline Word-Level Karaoke Caption Engine (zero network, zero API key; replaces Submagic $19-$39/mo & Caption Pro). Reads local MacWhisper / WhisperX / Faster-Whisper / mlx-whisper / whisper.cpp Word-JSON (.json) OR .srt/.vtt/script, preserves true millisecond word timestamps (auto-fixing null/overlapping tokens), and writes active-word pop .ass, editable Resolve per-word highlight .fcpxml 1.10, Fusion Text+ .setting & Word Timing JSON.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -62,6 +63,20 @@ STDIO_TOOLS: list[dict[str, Any]] = [
                 "filler_mode": {"type": "string", "enum": ["standard", "aggressive"], "default": "standard"},
             },
             "required": ["source_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "generate_local_whisper_command",
+        "description": "Generate 1-click $0 local word-timestamp JSON transcription commands for Apple Silicon (mlx-whisper), WhisperX, faster-whisper, and whisper.cpp so creators escape Submagic/Descript cloud fees.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "input_file": {"type": "string", "default": "interview_raw.mp4"},
+                "model": {"type": "string", "default": "large-v3-turbo"},
+                "language": {"type": "string", "default": "auto"},
+                "output_dir": {"type": "string", "default": "./transcripts"},
+            },
             "additionalProperties": False,
         },
     },
@@ -157,6 +172,13 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                 run_loudness=bool(args.get("run_loudness", True)),
                 run_blackdetect=bool(args.get("run_blackdetect", True)),
                 container_only=bool(args.get("container_only", False)),
+            )
+        if name == "generate_local_whisper_command":
+            return False, build_local_whisper_commands(
+                str(args.get("input_file") or "interview_raw.mp4"),
+                model=str(args.get("model") or "large-v3-turbo"),
+                language=str(args.get("language") or "auto"),
+                output_dir=str(args.get("output_dir") or "./transcripts"),
             )
         if name == "generate_offline_karaoke_captions":
             src_txt = Path(args["source_path"]).read_text(encoding="utf-8-sig")

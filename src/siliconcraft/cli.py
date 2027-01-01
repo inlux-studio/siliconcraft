@@ -4,7 +4,8 @@ Commands:
   doctor       — Inspect Apple Silicon RAM/Swap/Wired limit, FFmpeg & ComfyUI traps
   lint         — Static 28-rule Zero-CUDA ComfyUI workflow linter (free, incl. Wan 2.7/3.0, FLUX.3, LTX-2.5)
   qc           — Local ffprobe OR zero-dependency pure-Python ISO-BMFF MP4/MOV box QC (hvc1/10-bit/BT.709/VFR)
-  karaoke      — 100% offline Word-Level Karaoke .ass + Resolve .fcpxml 1.10 + Fusion Text+ (beats Submagic)
+  karaoke      — 100% offline Word-Level Karaoke .ass + Resolve .fcpxml 1.10 from MacWhisper/WhisperX .json or .srt
+  whisper-cmd  — Generate 1-click $0 local mlx-whisper / WhisperX / faster-whisper / whisper.cpp commands
   pacing       — Audit storyboard JSON for robotic hard cuts & breathing room (free)
   register     — Obtain instant free 100-credit/mo developer API key
   transpile    — Auto-rewrite CUDA ComfyUI JSON -> verified MPS JSON + 1-click install_mac_mps.sh
@@ -26,6 +27,7 @@ from . import __version__
 from .local_doctor import run_doctor
 from .local_karaoke import (
     ALLOWED_KARAOKE_THEMES,
+    build_local_whisper_commands,
     build_offline_karaoke_pack,
     write_karaoke_pack_files,
 )
@@ -166,16 +168,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_qc.add_argument("--ffmpeg", default="")
     p_qc.add_argument("--ffprobe", default="")
 
-    p_kar = sub.add_parser("karaoke", help="100% offline Word-Level Karaoke .ass + Resolve .fcpxml 1.10 + Text+ (Free, beats Submagic)")
-    p_kar.add_argument("source", help="Path to .srt, .vtt, chapters, or plain shot script file")
+    p_kar = sub.add_parser("karaoke", help="100% offline Word-Level Karaoke .ass + Resolve .fcpxml 1.10 from MacWhisper/WhisperX .json or .srt (Free)")
+    p_kar.add_argument("source", help="Path to MacWhisper/WhisperX/mlx-whisper Word-JSON (.json), .srt, .vtt, chapters, or plain shot script")
     p_kar.add_argument("--project", default="SiliconCraft_Karaoke")
     p_kar.add_argument("--fps", type=float, default=24.0)
     p_kar.add_argument("--karaoke-theme", "--theme", dest="karaoke_theme", default="hormozi_pop", choices=list(ALLOWED_KARAOKE_THEMES))
     p_kar.add_argument("--karaoke-words", "--words", dest="karaoke_words", type=int, default=3, help="Words per karaoke burst (2-5)")
     p_kar.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"], help="Canvas aspect ratio (9:16 Shorts safe-zone or 16:9 landscape)")
-    p_kar.add_argument("--remove-fillers", action="store_true", help="Scrub verbal fillers (um/uh/like/you know/stutters) before word timing")
+    p_kar.add_argument("--remove-fillers", action="store_true", help="Scrub verbal fillers (um/uh/like/you know/stutters) while preserving true word timestamps")
     p_kar.add_argument("--filler-mode", default="standard", choices=["standard", "aggressive"])
     p_kar.add_argument("--out-dir", default="./siliconcraft_karaoke")
+
+    p_wcmd = sub.add_parser("whisper-cmd", help="Generate 1-click $0 local mlx-whisper / WhisperX / faster-whisper / whisper.cpp commands")
+    p_wcmd.add_argument("media", nargs="?", default="interview_raw.mp4", help="Local media path to transcribe")
+    p_wcmd.add_argument("--model", default="large-v3-turbo", help="Whisper model (default: large-v3-turbo)")
+    p_wcmd.add_argument("--language", default="auto", help="Language code or auto")
+    p_wcmd.add_argument("--out-dir", default="./transcripts", help="Output folder for Word-JSON")
 
     p_pac = sub.add_parser("pacing", help="Audit storyboard JSON for robotic cuts & breathing room")
     p_pac.add_argument("storyboard", help="Path to storyboard JSON")
@@ -267,6 +275,16 @@ def main(argv: list[str] | None = None) -> int:
         graded = _local_qc_grade(tel, args.profile)
         print(json.dumps(graded, indent=2, ensure_ascii=False))
         return 0 if graded["passed"] else 2
+
+    if args.cmd == "whisper-cmd":
+        cmds = build_local_whisper_commands(
+            args.media,
+            model=args.model,
+            language=args.language,
+            output_dir=args.out_dir,
+        )
+        print(json.dumps(cmds, indent=2, ensure_ascii=False))
+        return 0
 
     if args.cmd == "karaoke":
         src_txt = Path(args.source).read_text(encoding="utf-8-sig")

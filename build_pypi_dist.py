@@ -20,7 +20,7 @@ DIST_DIR = ENGINE_ROOT / "product_apple_silicon_comfy_kit" / "dist" / "pypi"
 PKG_NAME = "siliconcraft"
 DIST_FILE_NAME = "inlux_siliconcraft"
 DIST_NAME = "inlux-siliconcraft"
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 
 
 def _sha256_urlsafe(data: bytes) -> str:
@@ -34,7 +34,7 @@ def build_metadata() -> str:
         "Metadata-Version: 2.1\n"
         f"Name: {DIST_NAME}\n"
         f"Version: {VERSION}\n"
-        "Summary: AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter (28 Rules + install_mac_mps.sh), Offline Word-Level Karaoke (.ass + Resolve FCPXML), Pure-Python ISO-BMFF MP4/MOV Box QC (zero ffprobe), Filler Scrubber, 9:16 Shorts Safe-Zone & DaVinci .otio Compiler CLI + MCP Server\n"
+        "Summary: AI-Agent-Native MacWhisper/WhisperX Word-JSON Karaoke Bridge + 1-Click mlx-whisper Generator, Zero-CUDA ComfyUI Doctor/Linter (28 Rules + install_mac_mps.sh), Pure-Python ISO-BMFF MP4/MOV Box QC (zero ffprobe), Filler Scrubber, 9:16 Shorts Safe-Zone & DaVinci .otio Compiler CLI + MCP Server\n"
         "Home-page: https://studio.sitepulsefoundry.com\n"
         "Author: INLUX Studio\n"
         "Author-email: support@sitepulsefoundry.com\n"
@@ -45,7 +45,7 @@ def build_metadata() -> str:
         "Project-URL: MCP Endpoint, https://studio.sitepulsefoundry.com/mcp\n"
         "Project-URL: OpenAPI Spec, https://studio.sitepulsefoundry.com/openapi.json\n"
         "Project-URL: MCP Registry, https://registry.modelcontextprotocol.io/v0.1/servers?search=siliconcraft\n"
-        "Keywords: comfyui,apple-silicon,mps,zero-cuda,ffmpeg,10-bit,davinci-resolve,opentimelineio,otio,mcp,video-qc,ebu-r128,wan-2.2,minimax-h3,seedvr2,ai-agent,claude-code\n"
+        "Keywords: comfyui,apple-silicon,mps,zero-cuda,ffmpeg,10-bit,davinci-resolve,opentimelineio,otio,macwhisper,whisperx,mlx-whisper,karaoke,mcp,video-qc,ebu-r128,wan-2.2,minimax-h3,seedvr2,ai-agent,claude-code\n"
         "Classifier: Development Status :: 5 - Production/Stable\n"
         "Classifier: Intended Audience :: Developers\n"
         "Classifier: License :: OSI Approved :: MIT License\n"

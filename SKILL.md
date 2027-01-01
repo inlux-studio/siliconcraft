@@ -1,6 +1,6 @@
 ---
 name: siliconcraft-video-compiler
-description: Deterministic Zero-CUDA ComfyUI linter/transpiler for Apple Silicon (M2/M3/M4/M5, 28 rules incl. Wan 2.7/3.0, FLUX.3, LTX-2.5, torch.compile, FlexAttention, bitsandbytes/torchao, TeaCache + 1-click install_mac_mps.sh), 100% offline Word-Level Karaoke engine (.ass + editable Resolve FCPXML 1.10 replacing Submagic), zero-ffprobe pure-Python ISO-BMFF MP4/MOV container box QC probe (hvc1/10-bit/BT.709/VFR), filler-word scrubber, 16:9->9:16 Shorts safe-zone reframer, and 6-platform Broadcast/YouTube 10-bit QC certifier.
+description: Deterministic MacWhisper/WhisperX/mlx-whisper Word-JSON to DaVinci Resolve Word-Level Karaoke & 6-track .otio bridge (+ 1-click $0 local transcription command generator), Zero-CUDA ComfyUI linter/transpiler for Apple Silicon (28 rules + 1-click install_mac_mps.sh), zero-ffprobe pure-Python ISO-BMFF MP4/MOV container box QC probe (hvc1/10-bit/BT.709/VFR), filler-word scrubber, 16:9->9:16 Shorts safe-zone reframer, and 6-platform Broadcast/YouTube 10-bit QC certifier.
 license: MIT
 metadata:
   publisher: INLUX Studio
@@ -10,7 +10,7 @@ metadata:
   dependencies: pure-python-stdlib (optional ffmpeg/ffprobe for loudness & blackdetect; MP4/MOV container QC works 100% without ffprobe)
 ---
 
-# SiliconCraft Video Pipeline Compiler & QC Skill (v2.3)
+# SiliconCraft Video Pipeline Compiler & QC Skill (v2.4)
 
 Zero external dependencies. Audited pure Python stdlib. Never uploads user video files — all ISO-BMFF MP4/MOV container probing, Word-Level Karaoke generation, and FFmpeg rendering execute 100% locally.
 
@@ -26,8 +26,11 @@ Zero external dependencies. Audited pure Python stdlib. Never uploads user video
 ## Quick Commands (Local CLI — Pure Stdlib)
 
 ```bash
-# 1. 100% Offline Word-Level Karaoke (.ass + editable Resolve .fcpxml + Text+ .setting, zero network)
-siliconcraft karaoke ./shorts.srt --project Clip01 --karaoke-theme hormozi_pop --karaoke-words 3 --aspect 9:16 --remove-fillers --out-dir ./karaoke_out
+# 0. Generate 1-click $0 local Word-JSON transcription command (Apple Silicon mlx-whisper / WhisperX / faster-whisper)
+siliconcraft whisper-cmd ./interview.mp4 --model large-v3-turbo --language auto
+
+# 1. 100% Offline MacWhisper / WhisperX Word-JSON (or .srt) -> Word-Level Karaoke (.ass + Resolve .fcpxml + Text+, zero network)
+siliconcraft karaoke ./transcripts/interview.json --project Clip01 --karaoke-theme hormozi_pop --karaoke-words 3 --aspect 9:16 --remove-fillers --out-dir ./karaoke_out
 
 # 2. Zero-ffprobe Pure-Python ISO-BMFF MP4/MOV Container QC (hvc1 / 10-bit / BT.709 / VFR / 48kHz; exits 2 on FAIL)
 siliconcraft qc ./final_4k.mp4 --profile youtube_4k --container-only

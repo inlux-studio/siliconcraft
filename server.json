@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.sitepulsefoundry.studio/siliconcraft",
   "title": "INLUX Studio — SiliconCraft Video Compiler & QC",
-  "description": "28-rule Mac MPS ComfyUI auto-setup, offline Word Karaoke, MP4-box QC & Resolve .otio/Text+ MCP.",
-  "version": "2.3.0",
+  "description": "MacWhisper/WhisperX Word-JSON karaoke, 28-rule Mac MPS fixer, MP4-box QC & Resolve .otio MCP.",
+  "version": "2.4.0",
   "websiteUrl": "https://studio.sitepulsefoundry.com/",
   "repository": {
     "url": "https://github.com/inlux-studio/siliconcraft",
@@ -19,7 +19,7 @@
     {
       "registryType": "pypi",
       "identifier": "inlux-siliconcraft",
-      "version": "2.3.0",
+      "version": "2.4.0",
       "transport": {
         "type": "stdio"
       },
