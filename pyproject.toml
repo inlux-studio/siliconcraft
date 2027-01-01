@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inlux-siliconcraft"
+version = "2.0.0"
+description = "AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter, 6-Track DaVinci Resolve .otio J/L-Cut Compiler & 10-Bit Broadcast QC CLI + MCP Server"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "INLUX Studio", email = "support@sitepulsefoundry.com"}]
+requires-python = ">=3.10"
+dependencies = []
+keywords = [
+    "comfyui", "apple-silicon", "mps", "zero-cuda", "ffmpeg", "10-bit",
+    "davinci-resolve", "opentimelineio", "otio", "mcp", "video-qc", "ebu-r128",
+    "wan-2.2", "minimax-h3", "seedvr2", "ai-agent", "claude-code"
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Multimedia :: Video",
+]
+
+[project.urls]
+Homepage = "https://studio.sitepulsefoundry.com"
+Repository = "https://github.com/inlux-studio/siliconcraft"
+Documentation = "https://studio.sitepulsefoundry.com/llms.txt"
+"MCP Endpoint" = "https://studio.sitepulsefoundry.com/mcp"
+
+[project.scripts]
+siliconcraft = "siliconcraft.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
