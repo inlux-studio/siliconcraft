@@ -1,16 +1,18 @@
 <!-- mcp-name: com.sitepulsefoundry.studio/siliconcraft -->
 
-# INLUX Studio — `inlux-siliconcraft` (v2.0.1)
+# INLUX Studio — `inlux-siliconcraft` (v2.1.0)
 
-**AI-Agent-Native Zero-CUDA ComfyUI Compiler, 6-Track DaVinci Resolve `.otio` J/L-Cut Engine & 10-Bit Broadcast QC CLI + MCP Server.**
+**AI-Agent-Native SRT-to-DaVinci `.otio` & Final Cut Pro `.fcpxml` J/L-Cut Compiler, 20-Rule Zero-CUDA ComfyUI Auto-Transpiler & 10-Bit Broadcast QC CLI + MCP Server.**
 
-- **Website:** https://studio.sitepulsefoundry.com
-- **Troubleshooting Guides (30 Zero-CUDA & 10-Bit Playbooks):** https://studio.sitepulsefoundry.com/guides/
-- **Remote Streamable HTTP MCP:** `https://studio.sitepulsefoundry.com/mcp`
+- **Website & Free Online Workbench:** https://studio.sitepulsefoundry.com
+- **Free Online SRT ➔ DaVinci `.otio` / FCPXML Builder:** https://studio.sitepulsefoundry.com/tools/srt-to-timeline/
+- **Free Online Broadcast QC Checker:** https://studio.sitepulsefoundry.com/tools/broadcast-qc/
+- **Sample Deliverables Vault:** https://studio.sitepulsefoundry.com/samples/
+- **45 Technical & Crash-Fix Playbooks:** https://studio.sitepulsefoundry.com/guides/
+- **Remote Streamable HTTP MCP (9 Tools):** `https://studio.sitepulsefoundry.com/mcp`
 - **Official MCP Registry:** `com.sitepulsefoundry.studio/siliconcraft` (Streamable HTTP + PyPI `stdio`)
-- **Agent Discovery (`llms.txt`):** https://studio.sitepulsefoundry.com/llms.txt
-- **Zero Video Upload:** All media probing and FFmpeg rendering execute 100% locally. Only lightweight 5–50 KB JSON payloads touch the cloud compiler.
-- **Zero External Dependencies:** Pure Python 3.10+ standard library (with full Windows UTF-8 BOM `utf-8-sig` JSON tolerance).
+- **Zero Video Upload:** All media probing and FFmpeg rendering execute 100% locally. Only lightweight 5–50 KB JSON/SRT payloads touch the cloud compiler.
+- **Zero External Dependencies:** Pure Python 3.10+ standard library (with full Windows UTF-8 BOM `utf-8-sig` tolerance).
 
 ## Quick Install
 
@@ -45,11 +47,12 @@ siliconcraft register --email developer@example.com
 
 | Command | Cost | What It Does |
 | :--- | :--- | :--- |
+| `siliconcraft srt2timeline subs.srt --preview` | Free (3 clips) / 5 cr | Converts `.srt` / `.vtt` / YouTube chapters / scripts -> **6-track DaVinci Resolve `.otio` + Final Cut Pro `.fcpxml 1.10`** + J/L-cut FFmpeg script |
 | `siliconcraft doctor` | Free | Checks Apple Silicon Unified RAM, Swap `<= 6 GB`, `iogpu.wired_limit_mb`, FFmpeg, and scans `ComfyUI/custom_nodes` + `models/` for CUDA/FP8 traps |
-| `siliconcraft lint wf.json` | Free | Static 15-rule detector for `int8_convrot`, `FP8/NVFP4`, `SageAttention`, BF16+LoRA `ModelPatcher` 2x RAM clone & Wan 2.2 non-`4n+1` frames |
+| `siliconcraft lint wf.json` | Free | Static **20-rule** detector for `int8_convrot`, `FP8/Float8/NVFP4`, `SageAttention`, BF16+LoRA `ModelPatcher` clone, **Wan 2.2 M4/M5 `uni_pc` color mush**, **LTX-2.3 black frame & PyAV Error 22**, and Wan `4n+1` frames |
 | `siliconcraft qc video.mp4` | Free | Local `ffprobe` + `ebur128` + `blackdetect` QC gate (exits `2` on failure) |
 | `siliconcraft transpile wf.json` | 5 credits | Auto-rewrites broken NVIDIA CUDA ComfyUI JSON into verified Zero-CUDA MPS JSON + Hugging Face manifest |
-| `siliconcraft compile sb.json` | 10 credits | Compiles storyboard into **6-track DaVinci Resolve `.otio`** (`V1/V2/A1/A2 RoomTone/A3 Music/S1 Markers`) + J/L-Cut 10-Bit `-14/-23/-24 LUFS` FFmpeg build script |
+| `siliconcraft compile sb.json` | 10 credits | Compiles storyboard into **6-track DaVinci Resolve `.otio` + Final Cut Pro `.fcpxml 1.10`** + J/L-Cut 10-Bit `-14/-23/-24 LUFS` FFmpeg build script |
 | `siliconcraft certify video.mp4` | 5 credits | Emits exact auto-fix FFmpeg command + SHA-256 signed HTML Delivery QC Certificate |
 | `siliconcraft mcp` | Free | Runs local stdio MCP server |
 

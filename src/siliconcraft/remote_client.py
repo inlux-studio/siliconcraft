@@ -56,6 +56,9 @@ class SiliconCraftClient:
     def compile_cinema_cut(self, manifest: dict[str, Any], **kwargs: Any) -> tuple[int, dict[str, Any]]:
         return self._call("POST", "/api/v1/compile-cinema-cut", {"manifest": manifest, **kwargs})
 
+    def srt_to_timeline(self, source_text: str, **kwargs: Any) -> tuple[int, dict[str, Any]]:
+        return self._call("POST", "/api/v1/srt-to-timeline", {"source_text": source_text, **kwargs})
+
     def certify_qc(self, telemetry: dict[str, Any], profile: str = "youtube_4k", input_path: str = "input.mp4", output_path: str = "master.mp4", include_html: bool = True) -> tuple[int, dict[str, Any]]:
         return self._call("POST", "/api/v1/certify-qc", {
             "telemetry": telemetry,

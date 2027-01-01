@@ -1,6 +1,6 @@
 ---
 name: siliconcraft-video-compiler
-description: Deterministic Zero-CUDA ComfyUI linter/transpiler for Apple Silicon (M2/M3/M4), 6-track DaVinci Resolve .otio J/L-cut editorial compiler, and 10-bit Broadcast/YouTube delivery QC certifier (FFmpeg + ffprobe). Use whenever debugging ComfyUI MPS/FP8/int8_convrot/swap crashes on Mac, assembling AI video clips with cinematic J/L-cut pacing into DaVinci Resolve / Premiere Pro, or certifying 10-bit / EBU R128 loudness / zero-black-frame video masters.
+description: Deterministic Zero-CUDA ComfyUI linter/transpiler for Apple Silicon (M2/M3/M4/M5, 20 rules incl. Wan 2.2 uni_pc color-mush & LTX-2.3 black-frame fix), SRT/VTT/Script to 6-track DaVinci Resolve .otio & Final Cut Pro .fcpxml 1.10 J/L-cut editorial compiler, and 10-bit Broadcast/YouTube delivery QC certifier (FFmpeg + ffprobe). Use whenever converting SRT/scripts to DaVinci Resolve or Final Cut Pro timelines, debugging ComfyUI MPS/FP8/int8_convrot/Wan/LTX crashes on Mac, assembling AI video clips with cinematic J/L-cut pacing, or certifying 10-bit / EBU R128 loudness / zero-black-frame video masters.
 license: MIT
 metadata:
   publisher: INLUX Studio
@@ -10,7 +10,7 @@ metadata:
   dependencies: pure-python-stdlib (optional ffmpeg/ffprobe for local QC)
 ---
 
-# SiliconCraft Video Pipeline Compiler & QC Skill (v2.0)
+# SiliconCraft Video Pipeline Compiler & QC Skill (v2.1)
 
 Zero external dependencies. Audited pure Python stdlib. Never uploads user video files — all media probing and FFmpeg rendering execute 100% locally.
 
@@ -29,8 +29,11 @@ Zero external dependencies. Audited pure Python stdlib. Never uploads user video
 # 1. Inspect local hardware, macOS Swap, iogpu.wired_limit_mb, ComfyUI CUDA traps & FFmpeg
 siliconcraft doctor --comfy-dir ~/ComfyUI --json
 
-# 2. Lint any ComfyUI workflow JSON for 15 fatal Apple Silicon / Zero-CUDA traps (Free)
-siliconcraft lint ./workflow_api.json --ram 96 --json
+# 2. Lint any ComfyUI workflow JSON for 20 fatal Apple Silicon / Zero-CUDA traps (Free)
+siliconcraft lint ./workflow_api.json --ram 96
+
+# 2b. Convert SRT / WebVTT / YouTube Chapters / Shot Script -> DaVinci .otio + Final Cut Pro .fcpxml 1.10
+siliconcraft srt2timeline ./captions.srt --project MyReel --fps 24 --preview --out-dir ./timeline_preview
 
 # 3. Audit local video file via ffprobe + ebur128 + blackdetect (Exits 2 on QC FAIL)
 siliconcraft qc ./final_4k.mp4 --profile youtube_4k --json

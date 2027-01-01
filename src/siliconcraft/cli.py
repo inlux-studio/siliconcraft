@@ -30,8 +30,10 @@ from .stdio_mcp import serve_stdio
 
 def _local_lint_fallback(wf: dict[str, Any], ram_gb: int) -> dict[str, Any]:
     """Offline fallback linter if network is unavailable."""
-    bad_toks = ("int8_convrot", "nvfp4", "fp8", "sageattention", "nunchaku", "flash_attn", "triton")
+    bad_toks = ("int8_convrot", "nvfp4", "fp8", "float8", "e4m3fn", "e5m2", "sageattention", "nunchaku", "flash_attn", "triton")
     findings = []
+    wf_low = json.dumps(wf).lower()
+    has_wan = "wan" in wf_low
     for nid, node in wf.items():
         if not isinstance(node, dict):
             continue
@@ -39,6 +41,9 @@ def _local_lint_fallback(wf: dict[str, Any], ram_gb: int) -> dict[str, Any]:
         for tok in bad_toks:
             if tok in blob:
                 findings.append({"rule_id": f"OFFLINE_TRAP_{tok.upper()}", "severity": "CRITICAL", "node_id": nid, "message": f"Detected `{tok}` in node `{nid}`."})
+        inputs = node.get("inputs") if isinstance(node.get("inputs"), dict) else {}
+        if has_wan and str(inputs.get("sampler_name") or "").lower() in ("uni_pc", "uni_pc_bh2"):
+            findings.append({"rule_id": "WAN_MPS_UNIPC_COLOR_MUSH", "severity": "ERROR", "node_id": nid, "message": f"Node `{nid}` uses uni_pc on Wan MPS (causes color mush / aten::_linalg_solve_ex error); use euler."})
     return {"status": "PASS" if not findings else "FAIL", "mps_ready": not findings, "target_ram_gb": ram_gb, "findings": findings, "mode": "offline_fallback"}
 
 
@@ -98,11 +103,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr.add_argument("--ram", type=int, default=96)
     p_tr.add_argument("--out", default="", help="Destination path for transpiled JSON")
 
-    p_cmp = sub.add_parser("compile", help="Compile storyboard -> 6-track DaVinci .otio + J/L-Cut 10-bit script (Pro)")
+    p_cmp = sub.add_parser("compile", help="Compile storyboard -> 6-track DaVinci .otio + FCPXML 1.10 + J/L-Cut 10-bit script (Pro)")
     p_cmp.add_argument("manifest", help="Input storyboard manifest JSON")
     p_cmp.add_argument("--out-dir", default="./siliconcraft_build")
     p_cmp.add_argument("--codec", default="h265_10bit", choices=["h265_10bit", "prores_hq", "h264_high"])
     p_cmp.add_argument("--lufs", type=float, default=-14.0)
+
+    p_srt = sub.add_parser("srt2timeline", help="Convert .srt / .vtt / chapters / script -> DaVinci .otio + Final Cut Pro .fcpxml 1.10")
+    p_srt.add_argument("source", help="Path to .srt, .vtt, or plain shot script file")
+    p_srt.add_argument("--project", default="SiliconCraft_Timeline")
+    p_srt.add_argument("--fps", type=float, default=24.0)
+    p_srt.add_argument("--out-dir", default="./siliconcraft_timeline")
+    p_srt.add_argument("--preview", action="store_true", help="Free 3-clip preview export (no API key needed)")
 
     p_crt = sub.add_parser("certify", help="Probe local video & emit SHA-256 signed HTML QC certificate (Pro)")
     p_crt.add_argument("media", help="Local video path")
@@ -176,11 +188,38 @@ def main(argv: list[str] | None = None) -> int:
         if st == 200 and "otio_timeline" in res:
             out_dir = Path(args.out_dir)
             out_dir.mkdir(parents=True, exist_ok=True)
-            otio_p = out_dir / f"{manifest.get('project_name', 'timeline')}.otio"
+            proj = str(manifest.get("project_name", "timeline"))
+            otio_p = out_dir / f"{proj}.otio"
             sh_p = out_dir / "run_cinema_master.sh"
             otio_p.write_text(json.dumps(res["otio_timeline"], indent=2), encoding="utf-8")
             sh_p.write_text(res["executable_bash_script"], encoding="utf-8")
-            res["written_files"] = {"otio": str(otio_p), "script": str(sh_p)}
+            written = {"otio": str(otio_p), "script": str(sh_p)}
+            if res.get("fcpxml_timeline"):
+                fcp_p = out_dir / f"{proj}.fcpxml"
+                fcp_p.write_text(res["fcpxml_timeline"], encoding="utf-8")
+                written["fcpxml"] = str(fcp_p)
+            res["written_files"] = written
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0 if st == 200 else 1
+
+    if args.cmd == "srt2timeline":
+        src_txt = Path(args.source).read_text(encoding="utf-8-sig")
+        st, res = client.srt_to_timeline(src_txt, project_name=args.project, fps=args.fps, preview_only=bool(args.preview))
+        if st == 200 and "otio_timeline" in res:
+            out_dir = Path(args.out_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            otio_p = out_dir / f"{args.project}.otio"
+            fcp_p = out_dir / f"{args.project}.fcpxml"
+            otio_p.write_text(json.dumps(res["otio_timeline"], indent=2), encoding="utf-8")
+            written = {"otio": str(otio_p)}
+            if res.get("fcpxml_timeline"):
+                fcp_p.write_text(res["fcpxml_timeline"], encoding="utf-8")
+                written["fcpxml"] = str(fcp_p)
+            if res.get("executable_bash_script"):
+                sh_p = out_dir / "run_cinema_master.sh"
+                sh_p.write_text(res["executable_bash_script"], encoding="utf-8")
+                written["script"] = str(sh_p)
+            res["written_files"] = written
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if st == 200 else 1
 

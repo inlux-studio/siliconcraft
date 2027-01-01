@@ -20,7 +20,7 @@ DIST_DIR = ENGINE_ROOT / "product_apple_silicon_comfy_kit" / "dist" / "pypi"
 PKG_NAME = "siliconcraft"
 DIST_FILE_NAME = "inlux_siliconcraft"
 DIST_NAME = "inlux-siliconcraft"
-VERSION = "2.0.1"
+VERSION = "2.1.0"
 
 
 def _sha256_urlsafe(data: bytes) -> str:
@@ -34,7 +34,7 @@ def build_metadata() -> str:
         "Metadata-Version: 2.1\n"
         f"Name: {DIST_NAME}\n"
         f"Version: {VERSION}\n"
-        "Summary: AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter, 6-Track DaVinci Resolve .otio J/L-Cut Compiler & 10-Bit Broadcast QC CLI + MCP Server\n"
+        "Summary: AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter (20 Rules), SRT-to-DaVinci .otio & Final Cut Pro .fcpxml J/L-Cut Compiler & 10-Bit Broadcast QC CLI + MCP Server\n"
         "Home-page: https://studio.sitepulsefoundry.com\n"
         "Author: INLUX Studio\n"
         "Author-email: support@sitepulsefoundry.com\n"

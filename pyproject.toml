@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inlux-siliconcraft"
-version = "2.0.1"
-description = "AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter, 6-Track DaVinci Resolve .otio J/L-Cut Compiler & 10-Bit Broadcast QC CLI + MCP Server"
+version = "2.1.0"
+description = "AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter (20 Rules), SRT-to-DaVinci .otio & Final Cut Pro .fcpxml J/L-Cut Compiler & 10-Bit Broadcast QC CLI + MCP Server"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "INLUX Studio", email = "support@sitepulsefoundry.com"}]
@@ -13,8 +13,8 @@ requires-python = ">=3.10"
 dependencies = []
 keywords = [
     "comfyui", "apple-silicon", "mps", "zero-cuda", "ffmpeg", "10-bit",
-    "davinci-resolve", "opentimelineio", "otio", "mcp", "video-qc", "ebu-r128",
-    "wan-2.2", "minimax-h3", "seedvr2", "ai-agent", "claude-code"
+    "davinci-resolve", "final-cut-pro", "fcpxml", "srt", "opentimelineio", "otio",
+    "mcp", "video-qc", "ebu-r128", "wan-2.2", "ltx-2", "minimax-h3", "seedvr2", "ai-agent", "claude-code"
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -32,6 +32,8 @@ Homepage = "https://studio.sitepulsefoundry.com"
 Repository = "https://github.com/inlux-studio/siliconcraft"
 Documentation = "https://studio.sitepulsefoundry.com/llms.txt"
 "Troubleshooting Guides" = "https://studio.sitepulsefoundry.com/guides/"
+"Free Online Tools" = "https://studio.sitepulsefoundry.com/tools/srt-to-timeline/"
+"Sample Deliverables" = "https://studio.sitepulsefoundry.com/samples/"
 "MCP Endpoint" = "https://studio.sitepulsefoundry.com/mcp"
 
 [project.scripts]
