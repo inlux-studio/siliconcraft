@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inlux-siliconcraft"
-version = "2.2.0"
-description = "AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter (28 Rules + install_mac_mps.sh), Filler-Word Scrubber, 9:16 Shorts Safe-Zone & Resolve Text+ SRT-to-DaVinci .otio/.fcpxml Compiler & 6-Platform Broadcast QC CLI + MCP Server"
+version = "2.3.0"
+description = "AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter (28 Rules + install_mac_mps.sh), Offline Word-Level Karaoke (.ass + Resolve FCPXML), Pure-Python ISO-BMFF MP4/MOV Box QC (zero ffprobe), Filler Scrubber, 9:16 Shorts Safe-Zone & DaVinci .otio Compiler CLI + MCP Server"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "INLUX Studio", email = "support@sitepulsefoundry.com"}]
@@ -14,6 +14,7 @@ dependencies = []
 keywords = [
     "comfyui", "apple-silicon", "mps", "zero-cuda", "ffmpeg", "10-bit",
     "davinci-resolve", "final-cut-pro", "fcpxml", "srt", "opentimelineio", "otio",
+    "karaoke-captions", "ass-subtitles", "mp4-box", "iso-bmff", "hvc1",
     "mcp", "video-qc", "ebu-r128", "wan-2.2", "ltx-2", "minimax-h3", "seedvr2", "ai-agent", "claude-code"
 ]
 classifiers = [

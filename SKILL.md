@@ -1,47 +1,50 @@
 ---
 name: siliconcraft-video-compiler
-description: Deterministic Zero-CUDA ComfyUI linter/transpiler for Apple Silicon (M2/M3/M4/M5, 28 rules incl. Wan 2.7/3.0, FLUX.3, LTX-2.5, torch.compile, FlexAttention, bitsandbytes/torchao, TeaCache + 1-click install_mac_mps.sh), zero-upload filler-word scrubber (um/uh/like/you know), 16:9->9:16 Shorts/Reels safe-zone reframer, Resolve Text+ SRT-to-DaVinci .otio/.fcpxml compiler, and 6-platform Broadcast/YouTube 10-bit QC certifier.
+description: Deterministic Zero-CUDA ComfyUI linter/transpiler for Apple Silicon (M2/M3/M4/M5, 28 rules incl. Wan 2.7/3.0, FLUX.3, LTX-2.5, torch.compile, FlexAttention, bitsandbytes/torchao, TeaCache + 1-click install_mac_mps.sh), 100% offline Word-Level Karaoke engine (.ass + editable Resolve FCPXML 1.10 replacing Submagic), zero-ffprobe pure-Python ISO-BMFF MP4/MOV container box QC probe (hvc1/10-bit/BT.709/VFR), filler-word scrubber, 16:9->9:16 Shorts safe-zone reframer, and 6-platform Broadcast/YouTube 10-bit QC certifier.
 license: MIT
 metadata:
   publisher: INLUX Studio
   homepage: https://studio.sitepulsefoundry.com
   mcp_url: https://studio.sitepulsefoundry.com/mcp
   llms_txt: https://studio.sitepulsefoundry.com/llms.txt
-  dependencies: pure-python-stdlib (optional ffmpeg/ffprobe for local QC)
+  dependencies: pure-python-stdlib (optional ffmpeg/ffprobe for loudness & blackdetect; MP4/MOV container QC works 100% without ffprobe)
 ---
 
-# SiliconCraft Video Pipeline Compiler & QC Skill (v2.2)
+# SiliconCraft Video Pipeline Compiler & QC Skill (v2.3)
 
-Zero external dependencies. Audited pure Python stdlib. Never uploads user video files — all media probing and FFmpeg rendering execute 100% locally.
+Zero external dependencies. Audited pure Python stdlib. Never uploads user video files — all ISO-BMFF MP4/MOV container probing, Word-Level Karaoke generation, and FFmpeg rendering execute 100% locally.
 
 ## When to Invoke This Skill
 
 1. **ComfyUI crashes or hangs at 0% GPU on Apple Silicon (Mac Studio / MacBook Pro)**:
    - Errors involving `torch.compile`/`inductor`, `FlexAttention`/`FlashAttn-3/4`, `bitsandbytes`/`torchao` (`aten::_int_mm`), `TeaCache` NaNs, `comfy_kitchen` FP8, `nvfp4`, `int8_convrot`, `MPSNDArray > INT_MAX`, `uni_pc` color mush, `LTX-2.5` black frames, or heavy SSD swap.
-2. **Cleaning podcasts/interviews & repurposing 16:9 into 9:16 Shorts/Reels for FREE DaVinci Resolve**:
-   - Scrubbing `um/uh/erm/you know/like` filler words & stutters, exporting 6-track `.otio` + editable FCPXML 1.10 Lane +2 titles + Fusion `Text+ .setting` macros, tagging golden quotes, and generating dual-aspect `1080x1920` Shorts/Reels/TikTok safe-zone FFmpeg masters.
-3. **Certifying 4K 10-Bit Delivery & 6-Platform Broadcast Loudness**:
-   - Checking YouTube (`-14`), Spotify (`-14`), Apple (`-16`), EBU R128 (`-23`), ATSC A/85 (`-24`), and Netflix (`-27 LKFS`), plus 10-bit `hvc1`, BT.709, CFR, and zero `blackdetect` flash frames.
+2. **Word-Level Karaoke Captions (Submagic alternative), Filler Scrubbing & 9:16 Shorts for FREE DaVinci Resolve**:
+   - Generating 9:16 safe-zone active-word pop `.ass` (`PlayResY: 1920`, `MarginV=380`) + editable per-word highlight Resolve `.fcpxml 1.10` + Fusion `Text+ .setting` 100% offline (`hormozi_pop`, `neon_cyber`, `minimal_cinema`, `high_contrast_gold`), scrubbing `um/uh/erm/you know/like` fillers, and emitting 6-track `.otio` + 9:16 dual-aspect FFmpeg masters.
+3. **Certifying 4K 10-Bit Delivery & Zero-ffprobe MP4/MOV Container QC (Telestream Switch alternative)**:
+   - Streaming pure-Python O(1)-seek ISO-BMFF inspection (`hvc1` vs `hev1`, `hvcC` 10-bit vs 8-bit, `colr` BT.709, `stts` VFR drift, 48 kHz audio, `+faststart` moov-before-mdat) even on systems without `ffprobe`, plus 6-platform loudness (YouTube `-14`, Spotify `-14`, Apple `-16`, EBU R128 `-23`, ATSC A/85 `-24`, Netflix `-27 LKFS`).
 
 ## Quick Commands (Local CLI — Pure Stdlib)
 
 ```bash
-# 1. Inspect local hardware, macOS Swap, iogpu.wired_limit_mb, ComfyUI traps & FFmpeg
+# 1. 100% Offline Word-Level Karaoke (.ass + editable Resolve .fcpxml + Text+ .setting, zero network)
+siliconcraft karaoke ./shorts.srt --project Clip01 --karaoke-theme hormozi_pop --karaoke-words 3 --aspect 9:16 --remove-fillers --out-dir ./karaoke_out
+
+# 2. Zero-ffprobe Pure-Python ISO-BMFF MP4/MOV Container QC (hvc1 / 10-bit / BT.709 / VFR / 48kHz; exits 2 on FAIL)
+siliconcraft qc ./final_4k.mp4 --profile youtube_4k --container-only
+
+# 3. Inspect local hardware, macOS Swap, iogpu.wired_limit_mb, ComfyUI traps & FFmpeg
 siliconcraft doctor --comfy-dir ~/ComfyUI --json
 
-# 2. Lint any ComfyUI workflow JSON for 28 Apple Silicon MPS traps (Free, works offline)
+# 4. Lint any ComfyUI workflow JSON for 28 Apple Silicon MPS traps (Free, works offline)
 siliconcraft lint ./workflow_api.json --ram 96
 
-# 3. Auto-transpile CUDA JSON -> verified MPS JSON + 1-click install_mac_mps.sh
+# 5. Auto-transpile CUDA JSON -> verified MPS JSON + 1-click install_mac_mps.sh
 siliconcraft transpile ./broken_cuda_api.json --ram 96 --out ./fixed_mps_api.json
 
-# 4. Convert SRT/VTT/Script -> DaVinci .otio + Resolve Text+ + Scrub Fillers + 9:16 Shorts Master
+# 6. Convert SRT/VTT/Script -> DaVinci .otio + Word Karaoke + Resolve Text+ + Scrub Fillers + 9:16 Shorts Master
 siliconcraft srt2timeline ./interview.srt --project Ep01 --subtitle-mode resolve_text_plus \
-  --remove-fillers --highlight --dual-aspect-shorts --shorts-focus center --out-dir ./resolve_build
+  --remove-fillers --highlight --dual-aspect-shorts --karaoke-theme hormozi_pop --karaoke-words 3 --out-dir ./resolve_build
 
-# 5. Audit local video via ffprobe + ebur128 + blackdetect (Exits 2 on QC FAIL)
-siliconcraft qc ./final_4k.mp4 --profile netflix_delivery
-
-# 6. Certify delivery QC & emit SHA-256 signed HTML certificate + 6-platform loudness matrix
-siliconcraft certify ./final_4k.mp4 --profile youtube_4k --out ./qc_certificate.html
+# 7. Certify delivery QC & emit SHA-256 signed HTML certificate + 6-platform loudness matrix
+siliconcraft certify ./final_4k.mp4 --profile netflix_delivery --out ./qc_certificate.html
 ```

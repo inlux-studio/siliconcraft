@@ -1,4 +1,4 @@
-"""SiliconCraft Local Stdio MCP Server (Bridges Local Hardware/FFprobe + Remote Cloud Compiler).
+"""SiliconCraft Local Stdio MCP Server (Bridges Local Hardware/MP4-Box QC/Offline Karaoke + Remote Cloud Compiler).
 
 Zero external dependencies (pure Python 3 stdlib). Ready for Claude Code, Cursor, Codex, Antigravity.
 Copyright (c) 2027 INLUX Studio. All rights reserved.
@@ -12,6 +12,11 @@ from typing import Any
 
 from . import __version__
 from .local_doctor import run_doctor
+from .local_karaoke import (
+    ALLOWED_KARAOKE_THEMES,
+    build_offline_karaoke_pack,
+    write_karaoke_pack_files,
+)
 from .local_qc import probe_media_file
 from .remote_client import SiliconCraftClient
 
@@ -27,15 +32,36 @@ STDIO_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "local_media_qc_probe",
-        "description": "Probe a local video file using local ffprobe + ebur128 + blackdetect (zero upload) and return structured broadcast/YouTube QC telemetry.",
+        "description": "Probe a local video file (zero upload) via ffprobe + ebur128 + blackdetect OR zero-dependency pure-Python ISO-BMFF MP4/MOV container box inspector (hvc1/hev1, 10-bit hvcC, BT.709 colr, stts VFR vs CFR, 48kHz audio — works even without ffprobe installed).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "file_path": {"type": "string"},
                 "run_loudness": {"type": "boolean", "default": True},
                 "run_blackdetect": {"type": "boolean", "default": True},
+                "container_only": {"type": "boolean", "default": False, "description": "Force pure-Python O(1)-seek ISO-BMFF box probe (no ffprobe needed)."},
             },
             "required": ["file_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "generate_offline_karaoke_captions",
+        "description": "100% offline Word-Level Karaoke Caption Engine (zero network, zero API key; replaces Submagic $19-$39/mo). Reads local .srt/.vtt/script and writes active-word pop .ass, editable Resolve per-word highlight .fcpxml 1.10, Fusion Text+ .setting & Word Timing JSON.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "source_path": {"type": "string"},
+                "out_dir": {"type": "string", "default": "./siliconcraft_karaoke"},
+                "project_name": {"type": "string", "default": "SiliconCraft_Karaoke"},
+                "fps": {"type": "number", "default": 24.0},
+                "karaoke_theme": {"type": "string", "enum": list(ALLOWED_KARAOKE_THEMES), "default": "hormozi_pop"},
+                "karaoke_words": {"type": "integer", "minimum": 2, "maximum": 5, "default": 3},
+                "vertical_safe": {"type": "boolean", "default": True},
+                "remove_fillers": {"type": "boolean", "default": False},
+                "filler_mode": {"type": "string", "enum": ["standard", "aggressive"], "default": "standard"},
+            },
+            "required": ["source_path"],
             "additionalProperties": False,
         },
     },
@@ -69,7 +95,7 @@ STDIO_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "compile_cinema_cut_manifest",
-        "description": "Compile a local storyboard manifest JSON into a 6-track DaVinci Resolve .otio + Final Cut Pro .fcpxml 1.10 + Resolve Text+ .setting + J/L-Cut 10-bit & 9:16 Shorts FFmpeg script (zero video upload; requires SILICONCRAFT_API_KEY).",
+        "description": "Compile a local storyboard manifest JSON into a 6-track DaVinci Resolve .otio + Final Cut Pro .fcpxml 1.10 + Word-Level Karaoke (.ass + Resolve FCPXML) + Resolve Text+ .setting + J/L-Cut 10-bit & 9:16 Shorts FFmpeg script (zero video upload; requires SILICONCRAFT_API_KEY).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -80,6 +106,9 @@ STDIO_TOOLS: list[dict[str, Any]] = [
                 "highlight_mode": {"type": "boolean", "default": False},
                 "dual_aspect_shorts": {"type": "boolean", "default": False},
                 "shorts_focus": {"type": "string", "enum": ["center", "left_third", "right_third", "speaker_safe"], "default": "center"},
+                "karaoke_captions": {"type": "boolean", "default": False},
+                "karaoke_theme": {"type": "string", "enum": list(ALLOWED_KARAOKE_THEMES), "default": "hormozi_pop"},
+                "karaoke_words_per_chunk": {"type": "integer", "minimum": 2, "maximum": 5, "default": 3},
             },
             "required": ["manifest_path"],
             "additionalProperties": False,
@@ -87,7 +116,7 @@ STDIO_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "convert_srt_file_to_timeline",
-        "description": "Convert a local .srt, .vtt, or script file into a 6-track DaVinci Resolve .otio + Final Cut Pro .fcpxml 1.10 + Resolve Text+ .setting with optional Filler-Word Scrubbing (um/uh/like/you know) & 16:9->9:16 Shorts Safe-Zone Dual-Aspect FFmpeg Master (pass preview_only=true for free 3-clip proof).",
+        "description": "Convert a local .srt, .vtt, or script file into a 6-track DaVinci Resolve .otio + Final Cut Pro .fcpxml 1.10 + Word-Level Karaoke (.ass + Resolve FCPXML) + Resolve Text+ .setting with optional Filler-Word Scrubbing & 16:9->9:16 Shorts Safe-Zone Dual-Aspect FFmpeg Master (pass preview_only=true for free 3-clip proof).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -101,6 +130,9 @@ STDIO_TOOLS: list[dict[str, Any]] = [
                 "filler_mode": {"type": "string", "enum": ["standard", "aggressive"], "default": "standard"},
                 "dual_aspect_shorts": {"type": "boolean", "default": False},
                 "shorts_focus": {"type": "string", "enum": ["center", "left_third", "right_third", "speaker_safe"], "default": "center"},
+                "karaoke_captions": {"type": "boolean", "default": False},
+                "karaoke_theme": {"type": "string", "enum": list(ALLOWED_KARAOKE_THEMES), "default": "hormozi_pop"},
+                "karaoke_words_per_chunk": {"type": "integer", "minimum": 2, "maximum": 5, "default": 3},
                 "preview_only": {"type": "boolean", "default": False},
             },
             "required": ["source_path"],
@@ -124,7 +156,25 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                 Path(args["file_path"]),
                 run_loudness=bool(args.get("run_loudness", True)),
                 run_blackdetect=bool(args.get("run_blackdetect", True)),
+                container_only=bool(args.get("container_only", False)),
             )
+        if name == "generate_offline_karaoke_captions":
+            src_txt = Path(args["source_path"]).read_text(encoding="utf-8-sig")
+            proj = str(args.get("project_name") or "SiliconCraft_Karaoke")
+            pack = build_offline_karaoke_pack(
+                src_txt,
+                project_name=proj,
+                fps=float(args.get("fps", 24.0)),
+                karaoke_theme=str(args.get("karaoke_theme", "hormozi_pop")),
+                words_per_chunk=int(args.get("karaoke_words", 3)),
+                vertical_safe=bool(args.get("vertical_safe", True)),
+                remove_fillers=bool(args.get("remove_fillers", False)),
+                filler_mode=str(args.get("filler_mode", "standard")),
+            )
+            written = write_karaoke_pack_files(pack, Path(args.get("out_dir") or "./siliconcraft_karaoke"), proj)
+            summary = {k: v for k, v in pack.items() if k not in ("karaoke_ass", "karaoke_resolve_fcpxml", "karaoke_resolve_text_plus_setting", "karaoke_timing_json")}
+            summary["written_files"] = written
+            return False, summary
         if name == "lint_comfy_workflow_file":
             wf = json.loads(Path(args["file_path"]).read_text(encoding="utf-8-sig"))
             st, data = client.lint(wf, target_ram_gb=int(args.get("target_ram_gb", 96)))
@@ -154,6 +204,9 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                 highlight_mode=bool(args.get("highlight_mode", False)),
                 dual_aspect_shorts=bool(args.get("dual_aspect_shorts", False)),
                 shorts_focus=str(args.get("shorts_focus", "center")),
+                karaoke_captions=bool(args.get("karaoke_captions", False)),
+                karaoke_theme=str(args.get("karaoke_theme", "hormozi_pop")),
+                karaoke_words_per_chunk=int(args.get("karaoke_words_per_chunk", 3)),
             )
             if st == 200 and "otio_timeline" in data:
                 out_dir = Path(args.get("out_dir") or "./siliconcraft_build")
@@ -181,6 +234,8 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                     vsz_p = out_dir / f"{proj}_shorts_9x16_safezone.json"
                     vsz_p.write_text(json.dumps(vsp["safe_zone_json"], indent=2), encoding="utf-8")
                     written["shorts_9x16_safezone_json"] = str(vsz_p)
+                if isinstance(data.get("karaoke_pack"), dict):
+                    written.update(write_karaoke_pack_files(data["karaoke_pack"], out_dir, proj))
                 data["written_files"] = written
             return st != 200, data
         if name == "convert_srt_file_to_timeline":
@@ -196,6 +251,9 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                 filler_mode=str(args.get("filler_mode", "standard")),
                 dual_aspect_shorts=bool(args.get("dual_aspect_shorts", False)),
                 shorts_focus=str(args.get("shorts_focus", "center")),
+                karaoke_captions=bool(args.get("karaoke_captions", False)),
+                karaoke_theme=str(args.get("karaoke_theme", "hormozi_pop")),
+                karaoke_words_per_chunk=int(args.get("karaoke_words_per_chunk", 3)),
                 preview_only=bool(args.get("preview_only", False)),
             )
             if st == 200 and "otio_timeline" in data:
@@ -229,6 +287,8 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                     vsz_p = out_dir / f"{proj}_shorts_9x16_safezone.json"
                     vsz_p.write_text(json.dumps(vsp["safe_zone_json"], indent=2), encoding="utf-8")
                     written["shorts_9x16_safezone_json"] = str(vsz_p)
+                if isinstance(data.get("karaoke_pack"), dict):
+                    written.update(write_karaoke_pack_files(data["karaoke_pack"], out_dir, proj))
                 data["written_files"] = written
             return st != 200, data
         return True, {"error": f"Unknown tool: {name}"}

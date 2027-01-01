@@ -3,12 +3,13 @@
 Commands:
   doctor       — Inspect Apple Silicon RAM/Swap/Wired limit, FFmpeg & ComfyUI traps
   lint         — Static 28-rule Zero-CUDA ComfyUI workflow linter (free, incl. Wan 2.7/3.0, FLUX.3, LTX-2.5)
-  qc           — Local ffprobe + ebur128 + blackdetect media QC incl. Netflix -27 LKFS (exits 2 on FAIL)
+  qc           — Local ffprobe OR zero-dependency pure-Python ISO-BMFF MP4/MOV box QC (hvc1/10-bit/BT.709/VFR)
+  karaoke      — 100% offline Word-Level Karaoke .ass + Resolve .fcpxml 1.10 + Fusion Text+ (beats Submagic)
   pacing       — Audit storyboard JSON for robotic hard cuts & breathing room (free)
   register     — Obtain instant free 100-credit/mo developer API key
   transpile    — Auto-rewrite CUDA ComfyUI JSON -> verified MPS JSON + 1-click install_mac_mps.sh
-  srt2timeline — Convert SRT/VTT/Script -> DaVinci .otio, FCPXML 1.10, Resolve Text+, Filler Scrubber & 9:16 Shorts
-  compile      — Compile storyboard -> 6-track DaVinci .otio + Resolve Text+ + J/L-Cut 10-bit & 9:16 Shorts script
+  srt2timeline — Convert SRT/VTT/Script -> DaVinci .otio, FCPXML 1.10, Resolve Text+, Karaoke, Fillers & 9:16 Shorts
+  compile      — Compile storyboard -> 6-track DaVinci .otio + Karaoke + Resolve Text+ + 10-bit & 9:16 Shorts script
   certify      — Probe local video & emit SHA-256 signed HTML QC certificate + 6-platform loudness matrix
   mcp          — Start local stdio MCP server for Claude Code / Cursor / Codex / Antigravity
 
@@ -18,12 +19,16 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .local_doctor import run_doctor
+from .local_karaoke import (
+    ALLOWED_KARAOKE_THEMES,
+    build_offline_karaoke_pack,
+    write_karaoke_pack_files,
+)
 from .local_qc import probe_media_file
 from .remote_client import SiliconCraftClient
 from .stdio_mcp import serve_stdio
@@ -80,27 +85,62 @@ def _local_lint_fallback(wf: dict[str, Any], ram_gb: int) -> dict[str, Any]:
 
 
 def _local_qc_grade(tel: dict[str, Any], profile: str) -> dict[str, Any]:
-    """Lightweight local grade matching SiliconCraft specs."""
+    """Deterministic local QC grade covering resolution, 10-bit depth, Apple hvc1 tag, BT.709, VFR, blackdetect & LUFS."""
     specs = {
-        "youtube_4k": (3840, 2160, 10, -14.0, 1.5),
-        "broadcast_ebu_r128": (1920, 1080, 10, -23.0, 0.5),
-        "atsc_a85": (1920, 1080, 10, -24.0, 1.0),
-        "netflix_delivery": (3840, 2160, 10, -27.0, 2.0),
-        "prores_hq": (1920, 1080, 10, -14.0, 2.0),
-        "social_vertical": (1080, 1920, 8, -14.0, 1.5),
+        "youtube_4k": (3840, 2160, 10, -14.0, 1.5, -1.0, True, True, True),
+        "broadcast_ebu_r128": (1920, 1080, 10, -23.0, 0.5, -1.0, True, True, True),
+        "atsc_a85": (1920, 1080, 10, -24.0, 1.0, -2.0, True, True, True),
+        "netflix_delivery": (3840, 2160, 10, -27.0, 2.0, -2.0, True, True, True),
+        "prores_hq": (1920, 1080, 10, -14.0, 2.0, -1.0, False, True, True),
+        "social_vertical": (1080, 1920, 8, -14.0, 1.5, -1.0, True, False, True),
     }
-    min_w, min_h, min_bit, tgt_lufs, tol = specs.get(profile, specs["youtube_4k"])
-    fails = []
-    if tel["width"] < min_w or tel["height"] < min_h:
-        fails.append(f"Resolution {tel['width']}x{tel['height']} < {min_w}x{min_h}")
-    if tel["bit_depth"] < min_bit:
-        fails.append(f"Bit depth {tel['bit_depth']}-bit < {min_bit}-bit (banding risk)")
-    if tel["black_flicker_count"] > 0:
-        fails.append(f"Detected {tel['black_flicker_count']} black flicker span(s)")
-    if tel["has_audio"] and tel["integrated_lufs"] is not None:
-        if abs(tel["integrated_lufs"] - tgt_lufs) > tol:
-            fails.append(f"Loudness {tel['integrated_lufs']} LUFS outside {tgt_lufs} +/- {tol}")
-    return {"profile": profile, "passed": len(fails) == 0, "failures": fails, "telemetry": tel}
+    min_w, min_h, min_bit, tgt_lufs, tol, max_tp, req_hvc1, req_bt709, req_cfr = specs.get(profile, specs["youtube_4k"])
+    fails: list[str] = []
+    warnings: list[str] = []
+
+    if int(tel.get("width") or 0) < min_w or int(tel.get("height") or 0) < min_h:
+        fails.append(f"RESOLUTION_BELOW_SPEC: {tel.get('width', 0)}x{tel.get('height', 0)} < {min_w}x{min_h}")
+    if int(tel.get("bit_depth") or 8) < min_bit:
+        fails.append(f"EIGHT_BIT_BANDING_RISK: {tel.get('bit_depth', 8)}-bit ({tel.get('pix_fmt', 'yuv420p')}) < {min_bit}-bit")
+
+    codec_name = str(tel.get("codec_name") or "").lower()
+    codec_tag = str(tel.get("codec_tag_string") or "").lower()
+    if req_hvc1 and codec_name in ("hevc", "h265") and codec_tag != "hvc1":
+        fails.append(f"MISSING_HVC1_APPLE_TAG: codec_tag={codec_tag or 'unset'} (QuickTime/FCP/Safari require hvc1)")
+
+    r_fps = float(tel.get("r_frame_rate_float") or tel.get("fps") or 0.0)
+    avg_fps = float(tel.get("avg_frame_rate_float") or r_fps)
+    if req_cfr and (bool(tel.get("is_vfr")) or (r_fps > 0 and avg_fps > 0 and abs(r_fps - avg_fps) > 0.15)):
+        fails.append(f"VFR_AUDIO_DRIFT_RISK: r_fps={r_fps:.3f}, avg_fps={avg_fps:.3f} (Constant Frame Rate required)")
+
+    c_space = str(tel.get("color_space") or "").lower()
+    c_prim = str(tel.get("color_primaries") or "").lower()
+    if req_bt709 and (c_space != "bt709" or c_prim != "bt709"):
+        warnings.append(f"MISSING_BT709_COLOR_TAGS: space={c_space or 'unset'}, primaries={c_prim or 'unset'}")
+
+    if tel.get("has_audio") and int(tel.get("audio_sample_rate") or 0) not in (0, 48000):
+        warnings.append(f"AUDIO_SAMPLE_RATE_NOT_48KHZ: {tel.get('audio_sample_rate')} Hz (48000 Hz recommended for video)")
+
+    if int(tel.get("black_flicker_count") or 0) > 0:
+        fails.append(f"BLACK_FLICKER_FRAMES_DETECTED: {tel['black_flicker_count']} black flicker span(s)")
+
+    if tel.get("has_audio") and tel.get("integrated_lufs") is not None:
+        if abs(float(tel["integrated_lufs"]) - tgt_lufs) > tol:
+            fails.append(f"LOUDNESS_OUT_OF_SPEC: {tel['integrated_lufs']} LUFS outside {tgt_lufs} +/- {tol}")
+    if tel.get("has_audio") and tel.get("true_peak_dbtp") is not None:
+        if float(tel["true_peak_dbtp"]) > max_tp + 0.05:
+            fails.append(f"TRUE_PEAK_CLIPPING: {tel['true_peak_dbtp']} dBTP > {max_tp} dBTP")
+
+    overall = "FAIL" if fails else ("PASS_WITH_WARNINGS" if warnings else "PASS")
+    return {
+        "profile": profile,
+        "overall_status": overall,
+        "passed": len(fails) == 0,
+        "probe_engine": tel.get("probe_engine", "ffprobe"),
+        "failures": fails,
+        "warnings": warnings,
+        "telemetry": tel,
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -119,11 +159,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_lint.add_argument("--ram", type=int, default=96)
     p_lint.add_argument("--offline", action="store_true")
 
-    p_qc = sub.add_parser("qc", help="Run local ffprobe + ebur128 + blackdetect QC (Exits 2 on FAIL)")
-    p_qc.add_argument("media", help="Path to local video file")
+    p_qc = sub.add_parser("qc", help="Run local ffprobe OR zero-ffprobe pure-Python ISO-BMFF MP4/MOV box QC (Exits 2 on FAIL)")
+    p_qc.add_argument("media", help="Path to local video file (.mp4/.mov/.mkv)")
     p_qc.add_argument("--profile", default="youtube_4k", choices=["youtube_4k", "broadcast_ebu_r128", "atsc_a85", "netflix_delivery", "prores_hq", "social_vertical"])
+    p_qc.add_argument("--container-only", action="store_true", help="Use pure-Python O(1)-seek ISO-BMFF box probe (zero ffprobe/ffmpeg required)")
     p_qc.add_argument("--ffmpeg", default="")
     p_qc.add_argument("--ffprobe", default="")
+
+    p_kar = sub.add_parser("karaoke", help="100% offline Word-Level Karaoke .ass + Resolve .fcpxml 1.10 + Text+ (Free, beats Submagic)")
+    p_kar.add_argument("source", help="Path to .srt, .vtt, chapters, or plain shot script file")
+    p_kar.add_argument("--project", default="SiliconCraft_Karaoke")
+    p_kar.add_argument("--fps", type=float, default=24.0)
+    p_kar.add_argument("--karaoke-theme", "--theme", dest="karaoke_theme", default="hormozi_pop", choices=list(ALLOWED_KARAOKE_THEMES))
+    p_kar.add_argument("--karaoke-words", "--words", dest="karaoke_words", type=int, default=3, help="Words per karaoke burst (2-5)")
+    p_kar.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"], help="Canvas aspect ratio (9:16 Shorts safe-zone or 16:9 landscape)")
+    p_kar.add_argument("--remove-fillers", action="store_true", help="Scrub verbal fillers (um/uh/like/you know/stutters) before word timing")
+    p_kar.add_argument("--filler-mode", default="standard", choices=["standard", "aggressive"])
+    p_kar.add_argument("--out-dir", default="./siliconcraft_karaoke")
 
     p_pac = sub.add_parser("pacing", help="Audit storyboard JSON for robotic cuts & breathing room")
     p_pac.add_argument("storyboard", help="Path to storyboard JSON")
@@ -137,7 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr.add_argument("--out", default="", help="Destination path for transpiled JSON")
     p_tr.add_argument("--install-script", default="", help="Optional path to save 1-click install_mac_mps.sh (defaults next to --out)")
 
-    p_cmp = sub.add_parser("compile", help="Compile storyboard -> 6-track DaVinci .otio + FCPXML 1.10 + Resolve Text+ + 9:16 Shorts script (Pro)")
+    p_cmp = sub.add_parser("compile", help="Compile storyboard -> 6-track DaVinci .otio + FCPXML 1.10 + Karaoke + Resolve Text+ + 9:16 Shorts script (Pro)")
     p_cmp.add_argument("manifest", help="Input storyboard manifest JSON")
     p_cmp.add_argument("--out-dir", default="./siliconcraft_build")
     p_cmp.add_argument("--codec", default="h265_10bit", choices=["h265_10bit", "prores_hq", "h264_high"])
@@ -146,8 +198,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--highlight", action="store_true", help="Enable deterministic Long-Interview Golden Quote & Chapter tagger")
     p_cmp.add_argument("--dual-aspect-shorts", action="store_true", help="Also emit 16:9 -> 9:16 Shorts/Reels/TikTok safe-zone JSON + FFmpeg master script")
     p_cmp.add_argument("--shorts-focus", default="center", choices=["center", "left_third", "right_third", "speaker_safe"])
+    p_cmp.add_argument("--karaoke", action="store_true", help="Emit Word-Level Karaoke .ass + Resolve per-word highlight .fcpxml 1.10")
+    p_cmp.add_argument("--karaoke-theme", default=None, choices=list(ALLOWED_KARAOKE_THEMES), help="Word-level karaoke theme (auto-enables karaoke)")
+    p_cmp.add_argument("--karaoke-words", type=int, default=None, help="Words per karaoke burst 2-5 (auto-enables karaoke)")
 
-    p_srt = sub.add_parser("srt2timeline", help="Convert .srt/.vtt/chapters/script -> DaVinci .otio, FCPXML 1.10, Resolve Text+, Filler Scrubber & 9:16 Shorts")
+    p_srt = sub.add_parser("srt2timeline", help="Convert .srt/.vtt/chapters/script -> DaVinci .otio, FCPXML 1.10, Karaoke, Resolve Text+, Filler Scrubber & 9:16 Shorts")
     p_srt.add_argument("source", help="Path to .srt, .vtt, or plain shot script file")
     p_srt.add_argument("--project", default="SiliconCraft_Timeline")
     p_srt.add_argument("--fps", type=float, default=24.0)
@@ -158,11 +213,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_srt.add_argument("--filler-mode", default="standard", choices=["standard", "aggressive"])
     p_srt.add_argument("--dual-aspect-shorts", action="store_true", help="Also emit 16:9 -> 9:16 Shorts/Reels/TikTok safe-zone JSON + FFmpeg master script")
     p_srt.add_argument("--shorts-focus", default="center", choices=["center", "left_third", "right_third", "speaker_safe"])
+    p_srt.add_argument("--karaoke", action="store_true", help="Emit Word-Level Karaoke .ass + Resolve per-word highlight .fcpxml 1.10 (beats Submagic)")
+    p_srt.add_argument("--karaoke-theme", default=None, choices=list(ALLOWED_KARAOKE_THEMES), help="Word-level karaoke theme (auto-enables karaoke)")
+    p_srt.add_argument("--karaoke-words", type=int, default=None, help="Words per karaoke burst 2-5 (auto-enables karaoke)")
+    p_srt.add_argument("--offline", action="store_true", help="Run offline local Word-Level Karaoke engine without network or API key")
     p_srt.add_argument("--preview", action="store_true", help="Free 3-clip preview export (no API key needed)")
 
     p_crt = sub.add_parser("certify", help="Probe local video & emit SHA-256 signed HTML QC certificate + 6-platform loudness matrix (Pro)")
     p_crt.add_argument("media", help="Local video path")
     p_crt.add_argument("--profile", default="youtube_4k", choices=["youtube_4k", "broadcast_ebu_r128", "atsc_a85", "netflix_delivery", "prores_hq", "social_vertical"])
+    p_crt.add_argument("--container-only", action="store_true", help="Use pure-Python ISO-BMFF container probe (no ffprobe needed)")
     p_crt.add_argument("--out", default="./qc_certificate.html")
     p_crt.add_argument("--ffmpeg", default="")
     p_crt.add_argument("--ffprobe", default="")
@@ -198,10 +258,33 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if res.get("mps_ready") else 2
 
     if args.cmd == "qc":
-        tel = probe_media_file(Path(args.media), ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe)
+        tel = probe_media_file(
+            Path(args.media),
+            ffmpeg_bin=args.ffmpeg,
+            ffprobe_bin=args.ffprobe,
+            container_only=bool(args.container_only),
+        )
         graded = _local_qc_grade(tel, args.profile)
         print(json.dumps(graded, indent=2, ensure_ascii=False))
         return 0 if graded["passed"] else 2
+
+    if args.cmd == "karaoke":
+        src_txt = Path(args.source).read_text(encoding="utf-8-sig")
+        pack = build_offline_karaoke_pack(
+            src_txt,
+            project_name=args.project,
+            fps=args.fps,
+            karaoke_theme=args.karaoke_theme,
+            words_per_chunk=args.karaoke_words,
+            vertical_safe=(args.aspect == "9:16"),
+            remove_fillers=bool(args.remove_fillers),
+            filler_mode=args.filler_mode,
+        )
+        written = write_karaoke_pack_files(pack, Path(args.out_dir), args.project)
+        summary = {k: v for k, v in pack.items() if k not in ("karaoke_ass", "karaoke_resolve_fcpxml", "karaoke_resolve_text_plus_setting", "karaoke_timing_json")}
+        summary["written_files"] = written
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        return 0
 
     if args.cmd == "pacing":
         sb = json.loads(Path(args.storyboard).read_text(encoding="utf-8-sig"))
@@ -235,6 +318,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "compile":
         manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8-sig"))
+        karaoke_on = bool(args.karaoke or args.karaoke_theme is not None or args.karaoke_words is not None)
+        k_theme = args.karaoke_theme or "hormozi_pop"
+        k_words = args.karaoke_words if args.karaoke_words is not None else 3
         st, res = client.compile_cinema_cut(
             manifest,
             codec=args.codec,
@@ -243,6 +329,9 @@ def main(argv: list[str] | None = None) -> int:
             highlight_mode=bool(args.highlight),
             dual_aspect_shorts=bool(args.dual_aspect_shorts),
             shorts_focus=args.shorts_focus,
+            karaoke_captions=karaoke_on,
+            karaoke_theme=k_theme,
+            karaoke_words_per_chunk=k_words,
         )
         if st == 200 and "otio_timeline" in res:
             out_dir = Path(args.out_dir)
@@ -270,12 +359,45 @@ def main(argv: list[str] | None = None) -> int:
                 vsz_p = out_dir / f"{proj}_shorts_9x16_safezone.json"
                 vsz_p.write_text(json.dumps(vsp["safe_zone_json"], indent=2), encoding="utf-8")
                 written["shorts_9x16_safezone_json"] = str(vsz_p)
+            if isinstance(res.get("karaoke_pack"), dict):
+                written.update(write_karaoke_pack_files(res["karaoke_pack"], out_dir, proj))
             res["written_files"] = written
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if st == 200 else 1
 
     if args.cmd == "srt2timeline":
         src_txt = Path(args.source).read_text(encoding="utf-8-sig")
+        karaoke_on = bool(args.karaoke or args.karaoke_theme is not None or args.karaoke_words is not None)
+        k_theme = args.karaoke_theme or "hormozi_pop"
+        k_words = args.karaoke_words if args.karaoke_words is not None else 3
+        if args.offline:
+            pack = build_offline_karaoke_pack(
+                src_txt,
+                project_name=args.project,
+                fps=args.fps,
+                karaoke_theme=k_theme,
+                words_per_chunk=k_words,
+                vertical_safe=bool(args.dual_aspect_shorts or karaoke_on),
+                remove_fillers=bool(args.remove_fillers),
+                filler_mode=args.filler_mode,
+            )
+            written = write_karaoke_pack_files(pack, Path(args.out_dir), args.project)
+            out = {
+                "mode": "offline_local_karaoke",
+                "project_name": args.project,
+                "karaoke_theme": pack["theme"],
+                "words_per_chunk": pack["words_per_chunk"],
+                "total_chunks": pack["total_chunks"],
+                "total_words": pack["total_words"],
+                "canvas_resolution": pack["canvas_resolution"],
+                "margin_v_px": pack["margin_v_px"],
+                "filler_scrub": pack["filler_scrub"],
+                "ffmpeg_burn_karaoke_cmd": pack["ffmpeg_burn_karaoke_cmd"],
+                "written_files": written,
+            }
+            print(json.dumps(out, indent=2, ensure_ascii=False))
+            return 0
+
         st, res = client.srt_to_timeline(
             src_txt,
             project_name=args.project,
@@ -286,6 +408,9 @@ def main(argv: list[str] | None = None) -> int:
             filler_mode=args.filler_mode,
             dual_aspect_shorts=bool(args.dual_aspect_shorts),
             shorts_focus=args.shorts_focus,
+            karaoke_captions=karaoke_on,
+            karaoke_theme=k_theme,
+            karaoke_words_per_chunk=k_words,
             preview_only=bool(args.preview),
         )
         if st == 200 and "otio_timeline" in res:
@@ -319,12 +444,19 @@ def main(argv: list[str] | None = None) -> int:
                 vsz_p = out_dir / f"{args.project}_shorts_9x16_safezone.json"
                 vsz_p.write_text(json.dumps(vsp["safe_zone_json"], indent=2), encoding="utf-8")
                 written["shorts_9x16_safezone_json"] = str(vsz_p)
+            if isinstance(res.get("karaoke_pack"), dict):
+                written.update(write_karaoke_pack_files(res["karaoke_pack"], out_dir, args.project))
             res["written_files"] = written
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if st == 200 else 1
 
     if args.cmd == "certify":
-        tel = probe_media_file(Path(args.media), ffmpeg_bin=args.ffmpeg, ffprobe_bin=args.ffprobe)
+        tel = probe_media_file(
+            Path(args.media),
+            ffmpeg_bin=args.ffmpeg,
+            ffprobe_bin=args.ffprobe,
+            container_only=bool(args.container_only),
+        )
         st, res = client.certify_qc(tel, profile=args.profile, input_path=args.media, output_path="master_certified.mp4")
         if st == 200 and res.get("certificate_html"):
             out_p = Path(args.out)
