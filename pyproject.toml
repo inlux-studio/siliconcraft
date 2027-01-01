@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inlux-siliconcraft"
-version = "2.0.0"
+version = "2.0.1"
 description = "AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter, 6-Track DaVinci Resolve .otio J/L-Cut Compiler & 10-Bit Broadcast QC CLI + MCP Server"
 readme = "README.md"
 license = {text = "MIT"}
@@ -31,6 +31,7 @@ classifiers = [
 Homepage = "https://studio.sitepulsefoundry.com"
 Repository = "https://github.com/inlux-studio/siliconcraft"
 Documentation = "https://studio.sitepulsefoundry.com/llms.txt"
+"Troubleshooting Guides" = "https://studio.sitepulsefoundry.com/guides/"
 "MCP Endpoint" = "https://studio.sitepulsefoundry.com/mcp"
 
 [project.scripts]

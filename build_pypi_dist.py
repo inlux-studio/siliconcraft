@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic PEP 427 Wheel (.whl) & sdist (.tar.gz) builder for `inlux-siliconcraft`.
 
-Builds PyPI-grade `inlux_siliconcraft-2.0.0-py3-none-any.whl` and `inlux_siliconcraft-2.0.0.tar.gz`
+Builds PyPI-grade `inlux_siliconcraft-2.0.1-py3-none-any.whl` and `inlux_siliconcraft-2.0.1.tar.gz`
 with full Markdown README, Project-URLs, classifiers, LICENSE, entry_points, and SHA-256 RECORD.
 Zero external build dependencies.
 """
@@ -20,7 +20,7 @@ DIST_DIR = ENGINE_ROOT / "product_apple_silicon_comfy_kit" / "dist" / "pypi"
 PKG_NAME = "siliconcraft"
 DIST_FILE_NAME = "inlux_siliconcraft"
 DIST_NAME = "inlux-siliconcraft"
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 
 
 def _sha256_urlsafe(data: bytes) -> str:

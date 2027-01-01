@@ -3,28 +3,23 @@
   "name": "com.sitepulsefoundry.studio/siliconcraft",
   "title": "INLUX Studio — SiliconCraft Video Compiler & QC",
   "description": "Zero-CUDA ComfyUI linter/transpiler, 6-track DaVinci .otio J/L-cut & 10-bit QC MCP by INLUX.",
-  "status": "active",
-  "version": "2.0.0",
-  "websiteUrl": "https://studio.sitepulsefoundry.com",
+  "version": "2.0.2",
+  "websiteUrl": "https://studio.sitepulsefoundry.com/",
+  "repository": {
+    "url": "https://github.com/inlux-studio/siliconcraft",
+    "source": "github"
+  },
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://studio.sitepulsefoundry.com/mcp",
-      "headers": [
-        {
-          "name": "Authorization",
-          "description": "Optional for free lint/memory/pacing tools. Required (`Bearer <KEY>`) for transpile, compile_cinema_cut, and certify_delivery_qc. Get a free 100-credit key at POST https://studio.sitepulsefoundry.com/api/v1/keys/register.",
-          "isRequired": false,
-          "isSecret": true
-        }
-      ]
+      "url": "https://studio.sitepulsefoundry.com/mcp"
     }
   ],
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "inlux-siliconcraft",
-      "version": "2.0.0",
+      "version": "2.0.1",
       "transport": {
         "type": "stdio"
       },

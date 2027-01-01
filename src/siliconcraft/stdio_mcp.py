@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .local_doctor import run_doctor
 from .local_qc import probe_media_file
 from .remote_client import SiliconCraftClient
@@ -98,11 +99,11 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                 run_blackdetect=bool(args.get("run_blackdetect", True)),
             )
         if name == "lint_comfy_workflow_file":
-            wf = json.loads(Path(args["file_path"]).read_text(encoding="utf-8"))
+            wf = json.loads(Path(args["file_path"]).read_text(encoding="utf-8-sig"))
             st, data = client.lint(wf, target_ram_gb=int(args.get("target_ram_gb", 96)))
             return st != 200, data
         if name == "transpile_comfy_workflow_file":
-            wf = json.loads(Path(args["input_path"]).read_text(encoding="utf-8"))
+            wf = json.loads(Path(args["input_path"]).read_text(encoding="utf-8-sig"))
             st, data = client.transpile(wf, target_ram_gb=int(args.get("target_ram_gb", 96)))
             if st == 200 and args.get("output_path") and "transpiled_workflow" in data:
                 out = Path(args["output_path"])
@@ -111,7 +112,7 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                 data["saved_to"] = str(out)
             return st != 200, data
         if name == "compile_cinema_cut_manifest":
-            manifest = json.loads(Path(args["manifest_path"]).read_text(encoding="utf-8"))
+            manifest = json.loads(Path(args["manifest_path"]).read_text(encoding="utf-8-sig"))
             st, data = client.compile_cinema_cut(manifest, codec=str(args.get("codec", "h265_10bit")))
             if st == 200 and "otio_timeline" in data:
                 out_dir = Path(args.get("out_dir") or "./siliconcraft_build")
@@ -148,7 +149,7 @@ def serve_stdio() -> int:
             out = _reply(req_id, {
                 "protocolVersion": "2025-03-26",
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "inlux-siliconcraft-stdio", "version": "2.0.0"},
+                "serverInfo": {"name": "inlux-siliconcraft-stdio", "version": __version__},
             })
         elif method == "tools/list":
             out = _reply(req_id, {"tools": STDIO_TOOLS})

@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .local_doctor import run_doctor
 from .local_qc import probe_media_file
 from .remote_client import SiliconCraftClient
@@ -65,7 +66,8 @@ def _local_qc_grade(tel: dict[str, Any], profile: str) -> dict[str, Any]:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="siliconcraft", description="INLUX Studio — SiliconCraft AI Video Pipeline Compiler & QC CLI v2.0")
+    ap = argparse.ArgumentParser(prog="siliconcraft", description=f"INLUX Studio — SiliconCraft AI Video Pipeline Compiler & QC CLI v{__version__}")
+    ap.add_argument("--version", action="version", version=f"inlux-siliconcraft {__version__}")
     ap.add_argument("--api-base", default="", help="Override API base URL (default: https://studio.sitepulsefoundry.com)")
     ap.add_argument("--api-key", default="", help="Override SILICONCRAFT_API_KEY / Polar License Key")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -126,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if rep["ok"] else 2
 
     if args.cmd == "lint":
-        wf = json.loads(Path(args.workflow).read_text(encoding="utf-8"))
+        wf = json.loads(Path(args.workflow).read_text(encoding="utf-8-sig"))
         if args.offline:
             res = _local_lint_fallback(wf, args.ram)
         else:
@@ -146,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if graded["passed"] else 2
 
     if args.cmd == "pacing":
-        sb = json.loads(Path(args.storyboard).read_text(encoding="utf-8"))
+        sb = json.loads(Path(args.storyboard).read_text(encoding="utf-8-sig"))
         shots = sb.get("shots", sb) if isinstance(sb, dict) else sb
         st, res = client.pacing(shots)
         print(json.dumps(res, indent=2, ensure_ascii=False))
@@ -158,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if st == 200 else 1
 
     if args.cmd == "transpile":
-        wf = json.loads(Path(args.workflow).read_text(encoding="utf-8"))
+        wf = json.loads(Path(args.workflow).read_text(encoding="utf-8-sig"))
         st, res = client.transpile(wf, target_ram_gb=args.ram)
         if st == 200 and args.out and "transpiled_workflow" in res:
             out_p = Path(args.out)
@@ -169,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if st == 200 else 1
 
     if args.cmd == "compile":
-        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8-sig"))
         st, res = client.compile_cinema_cut(manifest, codec=args.codec, target_lufs=args.lufs)
         if st == 200 and "otio_timeline" in res:
             out_dir = Path(args.out_dir)

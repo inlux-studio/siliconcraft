@@ -10,6 +10,8 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from . import __version__
+
 DEFAULT_API_BASE = "https://studio.sitepulsefoundry.com"
 
 
@@ -21,7 +23,7 @@ class SiliconCraftClient:
 
     def _call(self, method: str, path: str, payload: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
         url = f"{self.api_base}{path}"
-        headers = {"User-Agent": "inlux-siliconcraft-cli/2.0", "Accept": "application/json"}
+        headers = {"User-Agent": f"inlux-siliconcraft-cli/{__version__}", "Accept": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         data = None

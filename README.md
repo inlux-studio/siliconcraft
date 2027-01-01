@@ -1,12 +1,16 @@
-# INLUX Studio — `inlux-siliconcraft` (v2.0)
+<!-- mcp-name: com.sitepulsefoundry.studio/siliconcraft -->
+
+# INLUX Studio — `inlux-siliconcraft` (v2.0.1)
 
 **AI-Agent-Native Zero-CUDA ComfyUI Compiler, 6-Track DaVinci Resolve `.otio` J/L-Cut Engine & 10-Bit Broadcast QC CLI + MCP Server.**
 
 - **Website:** https://studio.sitepulsefoundry.com
+- **Troubleshooting Guides (30 Zero-CUDA & 10-Bit Playbooks):** https://studio.sitepulsefoundry.com/guides/
 - **Remote Streamable HTTP MCP:** `https://studio.sitepulsefoundry.com/mcp`
+- **Official MCP Registry:** `com.sitepulsefoundry.studio/siliconcraft` (Streamable HTTP + PyPI `stdio`)
 - **Agent Discovery (`llms.txt`):** https://studio.sitepulsefoundry.com/llms.txt
 - **Zero Video Upload:** All media probing and FFmpeg rendering execute 100% locally. Only lightweight 5–50 KB JSON payloads touch the cloud compiler.
-- **Zero External Dependencies:** Pure Python 3.10+ standard library.
+- **Zero External Dependencies:** Pure Python 3.10+ standard library (with full Windows UTF-8 BOM `utf-8-sig` JSON tolerance).
 
 ## Quick Install
 
