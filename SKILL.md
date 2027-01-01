@@ -1,6 +1,6 @@
 ---
 name: siliconcraft-video-compiler
-description: Deterministic Zero-CUDA ComfyUI linter/transpiler for Apple Silicon (M2/M3/M4/M5, 20 rules incl. Wan 2.2 uni_pc color-mush & LTX-2.3 black-frame fix), SRT/VTT/Script to 6-track DaVinci Resolve .otio & Final Cut Pro .fcpxml 1.10 J/L-cut editorial compiler, and 10-bit Broadcast/YouTube delivery QC certifier (FFmpeg + ffprobe). Use whenever converting SRT/scripts to DaVinci Resolve or Final Cut Pro timelines, debugging ComfyUI MPS/FP8/int8_convrot/Wan/LTX crashes on Mac, assembling AI video clips with cinematic J/L-cut pacing, or certifying 10-bit / EBU R128 loudness / zero-black-frame video masters.
+description: Deterministic Zero-CUDA ComfyUI linter/transpiler for Apple Silicon (M2/M3/M4/M5, 28 rules incl. Wan 2.7/3.0, FLUX.3, LTX-2.5, torch.compile, FlexAttention, bitsandbytes/torchao, TeaCache + 1-click install_mac_mps.sh), zero-upload filler-word scrubber (um/uh/like/you know), 16:9->9:16 Shorts/Reels safe-zone reframer, Resolve Text+ SRT-to-DaVinci .otio/.fcpxml compiler, and 6-platform Broadcast/YouTube 10-bit QC certifier.
 license: MIT
 metadata:
   publisher: INLUX Studio
@@ -10,67 +10,38 @@ metadata:
   dependencies: pure-python-stdlib (optional ffmpeg/ffprobe for local QC)
 ---
 
-# SiliconCraft Video Pipeline Compiler & QC Skill (v2.1)
+# SiliconCraft Video Pipeline Compiler & QC Skill (v2.2)
 
 Zero external dependencies. Audited pure Python stdlib. Never uploads user video files — all media probing and FFmpeg rendering execute 100% locally.
 
 ## When to Invoke This Skill
 
-1. **ComfyUI crashes or corrupts frames on Apple Silicon (Mac Studio / MacBook Pro)**:
-   - Errors involving `fp8`, `nvfp4`, `int8_convrot`, `SageAttention`, `Nunchaku`, `Placeholder storage has not been allocated on MPS`, or heavy SSD swap.
-2. **Assembling AI-generated video clips (Wan 2.2, MiniMax H3, Kling, Veo, Sora, Remotion) into a commercial master**:
-   - Eliminating robotic hard cuts via J-Cut (`0.45s`) / L-Cut (`0.65s`), continuous `-28 dB` room-tone bed, breathing room (`>=0.30s` pre-roll / `>=0.60s` post-roll), and exporting a **6-track `.otio` timeline** (`V1_Main`, `V2_Reaction_Broll`, `A1_Dialogue`, `A2_RoomTone`, `A3_Music`, `S1_Markers`) directly into **free DaVinci Resolve** or Premiere Pro.
-3. **Certifying 4K 10-Bit Delivery & Broadcast Loudness**:
-   - Verifying 10-bit `yuv420p10le` / `yuv422p10le`, `hvc1` Apple tag, BT.709 color tags, CFR vs VFR, EBU R128 (`-14 / -23 / -24 LUFS`), and `blackdetect` zero flash frames before client or YouTube delivery.
+1. **ComfyUI crashes or hangs at 0% GPU on Apple Silicon (Mac Studio / MacBook Pro)**:
+   - Errors involving `torch.compile`/`inductor`, `FlexAttention`/`FlashAttn-3/4`, `bitsandbytes`/`torchao` (`aten::_int_mm`), `TeaCache` NaNs, `comfy_kitchen` FP8, `nvfp4`, `int8_convrot`, `MPSNDArray > INT_MAX`, `uni_pc` color mush, `LTX-2.5` black frames, or heavy SSD swap.
+2. **Cleaning podcasts/interviews & repurposing 16:9 into 9:16 Shorts/Reels for FREE DaVinci Resolve**:
+   - Scrubbing `um/uh/erm/you know/like` filler words & stutters, exporting 6-track `.otio` + editable FCPXML 1.10 Lane +2 titles + Fusion `Text+ .setting` macros, tagging golden quotes, and generating dual-aspect `1080x1920` Shorts/Reels/TikTok safe-zone FFmpeg masters.
+3. **Certifying 4K 10-Bit Delivery & 6-Platform Broadcast Loudness**:
+   - Checking YouTube (`-14`), Spotify (`-14`), Apple (`-16`), EBU R128 (`-23`), ATSC A/85 (`-24`), and Netflix (`-27 LKFS`), plus 10-bit `hvc1`, BT.709, CFR, and zero `blackdetect` flash frames.
 
 ## Quick Commands (Local CLI — Pure Stdlib)
 
 ```bash
-# 1. Inspect local hardware, macOS Swap, iogpu.wired_limit_mb, ComfyUI CUDA traps & FFmpeg
+# 1. Inspect local hardware, macOS Swap, iogpu.wired_limit_mb, ComfyUI traps & FFmpeg
 siliconcraft doctor --comfy-dir ~/ComfyUI --json
 
-# 2. Lint any ComfyUI workflow JSON for 20 fatal Apple Silicon / Zero-CUDA traps (Free)
+# 2. Lint any ComfyUI workflow JSON for 28 Apple Silicon MPS traps (Free, works offline)
 siliconcraft lint ./workflow_api.json --ram 96
 
-# 2b. Convert SRT / WebVTT / YouTube Chapters / Shot Script -> DaVinci .otio + Final Cut Pro .fcpxml 1.10
-siliconcraft srt2timeline ./captions.srt --project MyReel --fps 24 --preview --out-dir ./timeline_preview
-
-# 3. Audit local video file via ffprobe + ebur128 + blackdetect (Exits 2 on QC FAIL)
-siliconcraft qc ./final_4k.mp4 --profile youtube_4k --json
-
-# 4. Audit storyboard JSON for robotic AI-slop cuts (Free)
-siliconcraft pacing ./storyboard.json --json
-
-# 5. Register a free 100-credit/month API key in 1 command
-siliconcraft register --email developer@example.com
-
-# 6. Auto-transpile broken NVIDIA CUDA ComfyUI JSON -> verified Apple Silicon MPS JSON
+# 3. Auto-transpile CUDA JSON -> verified MPS JSON + 1-click install_mac_mps.sh
 siliconcraft transpile ./broken_cuda_api.json --ram 96 --out ./fixed_mps_api.json
 
-# 7. Compile storyboard JSON -> 6-track DaVinci .otio + J/L-Cut 10-bit FFmpeg script
-siliconcraft compile ./storyboard.json --out-dir ./build --codec h265_10bit --lufs -14
+# 4. Convert SRT/VTT/Script -> DaVinci .otio + Resolve Text+ + Scrub Fillers + 9:16 Shorts Master
+siliconcraft srt2timeline ./interview.srt --project Ep01 --subtitle-mode resolve_text_plus \
+  --remove-fillers --highlight --dual-aspect-shorts --shorts-focus center --out-dir ./resolve_build
 
-# 8. Certify delivery QC & generate signed HTML certificate + auto-fix command
+# 5. Audit local video via ffprobe + ebur128 + blackdetect (Exits 2 on QC FAIL)
+siliconcraft qc ./final_4k.mp4 --profile netflix_delivery
+
+# 6. Certify delivery QC & emit SHA-256 signed HTML certificate + 6-platform loudness matrix
 siliconcraft certify ./final_4k.mp4 --profile youtube_4k --out ./qc_certificate.html
 ```
-
-## Remote Streamable HTTP MCP Setup (`mcp.json`)
-
-```json
-{
-  "mcpServers": {
-    "inlux-siliconcraft": {
-      "url": "https://studio.sitepulsefoundry.com/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_SILICONCRAFT_KEY"
-      }
-    }
-  }
-}
-```
-
-## Hard Engineering Guardrails
-- Never use `fp8`, `nvfp4`, `int8_convrot`, `SageAttention`, or `Nunchaku` on Apple Silicon MPS.
-- Always launch ComfyUI on macOS with `--use-pytorch-cross-attention --cache-none --disable-smart-memory --reserve-vram 10 --offline`.
-- Keep Wan 2.2 frame lengths strictly `4n+1` (`13, 17, 21, 25, 33`).
-- Keep `use_rife=False` on photorealistic/live-action footage; apply Post-SR RIFE v4.6 UHD strictly to stylized 2D animation.

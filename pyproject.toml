@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inlux-siliconcraft"
-version = "2.1.0"
-description = "AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter (20 Rules), SRT-to-DaVinci .otio & Final Cut Pro .fcpxml J/L-Cut Compiler & 10-Bit Broadcast QC CLI + MCP Server"
+version = "2.2.0"
+description = "AI-Agent-Native Zero-CUDA ComfyUI Doctor/Linter (28 Rules + install_mac_mps.sh), Filler-Word Scrubber, 9:16 Shorts Safe-Zone & Resolve Text+ SRT-to-DaVinci .otio/.fcpxml Compiler & 6-Platform Broadcast QC CLI + MCP Server"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "INLUX Studio", email = "support@sitepulsefoundry.com"}]

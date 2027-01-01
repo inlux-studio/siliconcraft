@@ -41,7 +41,7 @@ STDIO_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "lint_comfy_workflow_file",
-        "description": "Read a local ComfyUI JSON file and scan it for 15 fatal Apple Silicon / Zero-CUDA traps.",
+        "description": "Read a local ComfyUI JSON file and scan it for 28 fatal Apple Silicon / Zero-CUDA traps (torch.compile, FlexAttention, bitsandbytes/torchao, TeaCache, FP8, int8_convrot, Wan 2.2/2.7/3.0, LTX-2.5, FLUX.3).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -54,12 +54,13 @@ STDIO_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "transpile_comfy_workflow_file",
-        "description": "Transpile a broken local NVIDIA CUDA ComfyUI API JSON into a verified Zero-CUDA Apple Silicon MPS JSON (requires SILICONCRAFT_API_KEY).",
+        "description": "Transpile a broken local NVIDIA CUDA ComfyUI API JSON into a verified Zero-CUDA Apple Silicon MPS JSON + 1-click install_mac_mps.sh auto-setup script (requires SILICONCRAFT_API_KEY).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "input_path": {"type": "string"},
                 "output_path": {"type": "string"},
+                "install_script_path": {"type": "string"},
                 "target_ram_gb": {"type": "integer", "default": 96},
             },
             "required": ["input_path"],
@@ -68,13 +69,17 @@ STDIO_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "compile_cinema_cut_manifest",
-        "description": "Compile a local storyboard manifest JSON into a 6-track DaVinci Resolve .otio + Final Cut Pro .fcpxml 1.10 + J/L-Cut 10-bit FFmpeg build script (zero video upload; requires SILICONCRAFT_API_KEY).",
+        "description": "Compile a local storyboard manifest JSON into a 6-track DaVinci Resolve .otio + Final Cut Pro .fcpxml 1.10 + Resolve Text+ .setting + J/L-Cut 10-bit & 9:16 Shorts FFmpeg script (zero video upload; requires SILICONCRAFT_API_KEY).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "manifest_path": {"type": "string"},
                 "out_dir": {"type": "string", "default": "./siliconcraft_build"},
                 "codec": {"type": "string", "enum": ["h265_10bit", "prores_hq", "h264_high"], "default": "h265_10bit"},
+                "subtitle_mode": {"type": "string", "enum": ["sidecar_srt", "fcpxml_titles", "resolve_text_plus"], "default": "resolve_text_plus"},
+                "highlight_mode": {"type": "boolean", "default": False},
+                "dual_aspect_shorts": {"type": "boolean", "default": False},
+                "shorts_focus": {"type": "string", "enum": ["center", "left_third", "right_third", "speaker_safe"], "default": "center"},
             },
             "required": ["manifest_path"],
             "additionalProperties": False,
@@ -82,7 +87,7 @@ STDIO_TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "convert_srt_file_to_timeline",
-        "description": "Convert a local .srt, .vtt, or script file into a 6-track DaVinci Resolve .otio + Final Cut Pro .fcpxml 1.10 J/L-Cut timeline (pass preview_only=true for free 3-clip proof).",
+        "description": "Convert a local .srt, .vtt, or script file into a 6-track DaVinci Resolve .otio + Final Cut Pro .fcpxml 1.10 + Resolve Text+ .setting with optional Filler-Word Scrubbing (um/uh/like/you know) & 16:9->9:16 Shorts Safe-Zone Dual-Aspect FFmpeg Master (pass preview_only=true for free 3-clip proof).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -90,6 +95,12 @@ STDIO_TOOLS: list[dict[str, Any]] = [
                 "out_dir": {"type": "string", "default": "./siliconcraft_timeline"},
                 "project_name": {"type": "string", "default": "SiliconCraft_Timeline"},
                 "fps": {"type": "number", "default": 24.0},
+                "subtitle_mode": {"type": "string", "enum": ["sidecar_srt", "fcpxml_titles", "resolve_text_plus"], "default": "resolve_text_plus"},
+                "highlight_mode": {"type": "boolean", "default": False},
+                "remove_fillers": {"type": "boolean", "default": False},
+                "filler_mode": {"type": "string", "enum": ["standard", "aggressive"], "default": "standard"},
+                "dual_aspect_shorts": {"type": "boolean", "default": False},
+                "shorts_focus": {"type": "string", "enum": ["center", "left_third", "right_third", "speaker_safe"], "default": "center"},
                 "preview_only": {"type": "boolean", "default": False},
             },
             "required": ["source_path"],
@@ -121,15 +132,29 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
         if name == "transpile_comfy_workflow_file":
             wf = json.loads(Path(args["input_path"]).read_text(encoding="utf-8-sig"))
             st, data = client.transpile(wf, target_ram_gb=int(args.get("target_ram_gb", 96)))
-            if st == 200 and args.get("output_path") and "transpiled_workflow" in data:
-                out = Path(args["output_path"])
-                out.parent.mkdir(parents=True, exist_ok=True)
-                out.write_text(json.dumps(data["transpiled_workflow"], indent=2), encoding="utf-8")
-                data["saved_to"] = str(out)
+            if st == 200 and "transpiled_workflow" in data:
+                if args.get("output_path"):
+                    out = Path(args["output_path"])
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    out.write_text(json.dumps(data["transpiled_workflow"], indent=2), encoding="utf-8")
+                    data["saved_to"] = str(out)
+                sh_target = args.get("install_script_path") or (str(Path(args["output_path"]).with_name("install_mac_mps.sh")) if args.get("output_path") else "")
+                if sh_target and data.get("install_mac_mps_sh"):
+                    sh_p = Path(sh_target)
+                    sh_p.parent.mkdir(parents=True, exist_ok=True)
+                    sh_p.write_text(data["install_mac_mps_sh"], encoding="utf-8")
+                    data["install_script_saved_to"] = str(sh_p)
             return st != 200, data
         if name == "compile_cinema_cut_manifest":
             manifest = json.loads(Path(args["manifest_path"]).read_text(encoding="utf-8-sig"))
-            st, data = client.compile_cinema_cut(manifest, codec=str(args.get("codec", "h265_10bit")))
+            st, data = client.compile_cinema_cut(
+                manifest,
+                codec=str(args.get("codec", "h265_10bit")),
+                subtitle_mode=str(args.get("subtitle_mode", "resolve_text_plus")),
+                highlight_mode=bool(args.get("highlight_mode", False)),
+                dual_aspect_shorts=bool(args.get("dual_aspect_shorts", False)),
+                shorts_focus=str(args.get("shorts_focus", "center")),
+            )
             if st == 200 and "otio_timeline" in data:
                 out_dir = Path(args.get("out_dir") or "./siliconcraft_build")
                 out_dir.mkdir(parents=True, exist_ok=True)
@@ -143,6 +168,19 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                     fcp_p = out_dir / f"{proj}.fcpxml"
                     fcp_p.write_text(data["fcpxml_timeline"], encoding="utf-8")
                     written["fcpxml"] = str(fcp_p)
+                if data.get("resolve_text_plus_setting"):
+                    tp_p = out_dir / f"{proj}_TextPlus.setting"
+                    tp_p.write_text(data["resolve_text_plus_setting"], encoding="utf-8")
+                    written["resolve_text_plus_setting"] = str(tp_p)
+                vsp = data.get("vertical_shorts_plan") or {}
+                if vsp.get("vertical_shorts_bash_script"):
+                    vsh_p = out_dir / "run_shorts_9x16_master.sh"
+                    vsh_p.write_text(vsp["vertical_shorts_bash_script"], encoding="utf-8")
+                    written["shorts_9x16_script"] = str(vsh_p)
+                if vsp.get("safe_zone_json"):
+                    vsz_p = out_dir / f"{proj}_shorts_9x16_safezone.json"
+                    vsz_p.write_text(json.dumps(vsp["safe_zone_json"], indent=2), encoding="utf-8")
+                    written["shorts_9x16_safezone_json"] = str(vsz_p)
                 data["written_files"] = written
             return st != 200, data
         if name == "convert_srt_file_to_timeline":
@@ -152,6 +190,12 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                 src_txt,
                 project_name=proj,
                 fps=float(args.get("fps", 24.0)),
+                subtitle_mode=str(args.get("subtitle_mode", "resolve_text_plus")),
+                highlight_mode=bool(args.get("highlight_mode", False)),
+                remove_fillers=bool(args.get("remove_fillers", False)),
+                filler_mode=str(args.get("filler_mode", "standard")),
+                dual_aspect_shorts=bool(args.get("dual_aspect_shorts", False)),
+                shorts_focus=str(args.get("shorts_focus", "center")),
                 preview_only=bool(args.get("preview_only", False)),
             )
             if st == 200 and "otio_timeline" in data:
@@ -164,10 +208,27 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                     fcp_p = out_dir / f"{proj}.fcpxml"
                     fcp_p.write_text(data["fcpxml_timeline"], encoding="utf-8")
                     written["fcpxml"] = str(fcp_p)
+                if data.get("clean_srt_sidecar"):
+                    srt_p = out_dir / f"{proj}_clean.srt"
+                    srt_p.write_text(data["clean_srt_sidecar"], encoding="utf-8")
+                    written["clean_srt"] = str(srt_p)
+                if data.get("resolve_text_plus_setting"):
+                    tp_p = out_dir / f"{proj}_TextPlus.setting"
+                    tp_p.write_text(data["resolve_text_plus_setting"], encoding="utf-8")
+                    written["resolve_text_plus_setting"] = str(tp_p)
                 if data.get("executable_bash_script"):
                     sh_p = out_dir / "run_cinema_master.sh"
                     sh_p.write_text(data["executable_bash_script"], encoding="utf-8")
                     written["script"] = str(sh_p)
+                vsp = data.get("vertical_shorts_plan") or {}
+                if vsp.get("vertical_shorts_bash_script"):
+                    vsh_p = out_dir / "run_shorts_9x16_master.sh"
+                    vsh_p.write_text(vsp["vertical_shorts_bash_script"], encoding="utf-8")
+                    written["shorts_9x16_script"] = str(vsh_p)
+                if vsp.get("safe_zone_json"):
+                    vsz_p = out_dir / f"{proj}_shorts_9x16_safezone.json"
+                    vsz_p.write_text(json.dumps(vsp["safe_zone_json"], indent=2), encoding="utf-8")
+                    written["shorts_9x16_safezone_json"] = str(vsz_p)
                 data["written_files"] = written
             return st != 200, data
         return True, {"error": f"Unknown tool: {name}"}
