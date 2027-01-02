@@ -1,14 +1,14 @@
 <!-- mcp-name: com.sitepulsefoundry.studio/siliconcraft -->
 
-# INLUX Studio — `inlux-siliconcraft` (v2.5.0)
+# INLUX Studio — `inlux-siliconcraft` (v2.6.0)
 
-**AI-Agent-Native Single-Master-Clip J/L-Cut `.fcpxml 1.10` & 6-Track DaVinci Resolve `.otio` Compiler, Double-Click DaVinci Resolve `.drfx` 4-Template Title Pack Builder, True 12-Bit ProRes 4444 Alpha `.mov` & VP9 Alpha `.webm` Local Karaoke Renderer, Zero-Jitter Constant-Size Karaoke Engine (MacWhisper / WhisperX / Faster-Whisper / `mlx-whisper` Word-JSON Bridge), Zero-CUDA ComfyUI Auto-Setup & Linter (28 Rules + `install_mac_mps.sh`), Pure-Python ISO-BMFF MP4/MOV Container Box QC Probe (zero `ffprobe` needed), Filler-Word Scrubber & 16:9 → 9:16 Shorts Safe-Zone Reframer CLI + 9-Tool Stdio MCP Server.**
+**AI-Agent-Native Single-Master-Clip J/L-Cut `.fcpxml 1.10` & 6-Track DaVinci Resolve `.otio` Compiler, 6-Template Pure-Native DaVinci Resolve `.drfx` Title Pack Builder (zero OpenFX), Drag-and-Drop ComfyUI UI Canvas Converter (`api-to-ui`), True 12-Bit ProRes 4444 Alpha `.mov` & VP9 Alpha `.webm` Local Karaoke Renderer, Zero-Jitter Constant-Size Karaoke Engine (MacWhisper / WhisperX / Faster-Whisper / `mlx-whisper` Word-JSON Bridge), Zero-CUDA ComfyUI Auto-Setup & Linter (28 Rules + `install_mac_mps.sh`), Pure-Python ISO-BMFF MP4/MOV Container Box QC Probe (zero `ffprobe` needed), Filler-Word Scrubber & 16:9 → 9:16 Shorts Safe-Zone Reframer CLI + Stdio MCP Server.**
 
 - **Website & RunComfy ROI Calculator:** https://studio.sitepulsefoundry.com
 - **Free Browser MacWhisper Word-JSON Bridge, 1-Click `mlx-whisper` Generator, Word Karaoke, Silence/Filler Cutter & DaVinci `.otio`/`.fcpxml`:** https://studio.sitepulsefoundry.com/tools/srt-to-timeline/
 - **Free Pure-JS MP4/MOV Box QC + 6-Platform Loudness Penalty Checker:** https://studio.sitepulsefoundry.com/tools/broadcast-qc/
 - **Free 28-Rule CUDA ➔ Mac MPS Auto-Transpiler & `install_mac_mps.sh`:** https://studio.sitepulsefoundry.com/tools/cuda-to-mps/
-- **16 Real Verified Sample Deliverables Vault (incl. 9:16 H.264 Proof MP4, 12-Bit ProRes 4444 Alpha `.mov`, VP9 Alpha `.webm`, Resolve `.drfx` Pack & Single-Master J/L-Cut `.fcpxml`):** https://studio.sitepulsefoundry.com/samples/
+- **20 Real Verified Sample Deliverables Vault (incl. 9:16 H.264 Proof MP4, 12-Bit ProRes 4444 Alpha `.mov`, VP9 Alpha `.webm`, 6-Template Native Resolve `.drfx`, Drag-and-Drop ComfyUI UI Canvas `.json` & Single-Master J/L-Cut `.fcpxml`):** https://studio.sitepulsefoundry.com/samples/
 - **59 Technical & Crash-Fix Playbooks:** https://studio.sitepulsefoundry.com/guides/
 - **Remote Streamable HTTP MCP (9 Tools):** `https://studio.sitepulsefoundry.com/mcp`
 - **Official MCP Registry:** `com.sitepulsefoundry.studio/siliconcraft` (Streamable HTTP + PyPI `stdio`)

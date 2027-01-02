@@ -10,7 +10,7 @@ metadata:
   dependencies: pure-python-stdlib (optional ffmpeg/ffprobe for loudness & blackdetect; MP4/MOV container QC works 100% without ffprobe)
 ---
 
-# SiliconCraft Video Pipeline Compiler & QC Skill (v2.5)
+# SiliconCraft Video Pipeline Compiler & QC Skill (v2.6)
 
 Zero external dependencies. Audited pure Python stdlib. Never uploads user video files — all ISO-BMFF MP4/MOV container probing, Word-Level Karaoke generation, and FFmpeg rendering execute 100% locally.
 
@@ -19,15 +19,18 @@ Zero external dependencies. Audited pure Python stdlib. Never uploads user video
 1. **ComfyUI crashes or hangs at 0% GPU on Apple Silicon (Mac Studio / MacBook Pro)**:
    - Errors involving `torch.compile`/`inductor`, `FlexAttention`/`FlashAttn-3/4`, `bitsandbytes`/`torchao` (`aten::_int_mm`), `TeaCache` NaNs, `comfy_kitchen` FP8, `nvfp4`, `int8_convrot`, `MPSNDArray > INT_MAX`, `uni_pc` color mush, `LTX-2.5` black frames, or heavy SSD swap.
 2. **Zero-Jitter Word Karaoke, Resolve `.drfx` Title Pack, Transparent Alpha Overlays & Single-Master J/L-Cut Timelines**:
-   - Building double-click Resolve `.drfx` 4-template Title Packs (`siliconcraft drfx`), generating Zero-Jitter `WrapStyle: 0` / `MarginV=450` `.ass` + constant-`fontSize` `<adjust-transform>` Resolve `.fcpxml 1.10` + True Transparent 12-Bit ProRes 4444 Alpha `.mov` / VP9 Alpha `.webm` overlays (`--render-alpha prores|webm`), scrubbing fillers, and emitting single-master-clip relinked checkerboard J/L-Cut 6-track `.otio`/`.fcpxml`.
+   - Building 100% native double-click Resolve `.drfx` 6-template Title Packs (`siliconcraft drfx`, zero OpenFX), converting ComfyUI API JSON to drag-and-drop UI Canvas JSON (`siliconcraft api-to-ui`), generating Zero-Jitter `WrapStyle: 0` / `MarginV=450` `.ass` + constant-`fontSize` `<adjust-transform>` Resolve `.fcpxml 1.10` + True Transparent 12-Bit ProRes 4444 Alpha `.mov` / VP9 Alpha `.webm` overlays (`--render-alpha prores|webm`), scrubbing fillers, and emitting single-master-clip relinked checkerboard J/L-Cut 6-track `.otio`/`.fcpxml`.
 3. **Certifying 4K 10-Bit Delivery & Zero-ffprobe MP4/MOV Container QC (Telestream Switch alternative)**:
    - Streaming pure-Python O(1)-seek ISO-BMFF inspection (`hvc1` vs `hev1`, `hvcC` 10-bit vs 8-bit, `colr` BT.709, `stts` VFR drift, 48 kHz audio, `+faststart` moov-before-mdat) even on systems without `ffprobe`, plus 6-platform loudness (YouTube `-14`, Spotify `-14`, Apple `-16`, EBU R128 `-23`, ATSC A/85 `-24`, Netflix `-27 LKFS`).
 
 ## Quick Commands (Local CLI — Pure Stdlib)
 
 ```bash
-# 0a. Build double-click DaVinci Resolve .drfx 4-template Title Pack (100% offline)
-siliconcraft drfx --out ./INLUX_SiliconCraft_Titles_v4.0.drfx
+# 0a. Build 100% native DaVinci Resolve .drfx 6-template Title Pack (100% offline)
+siliconcraft drfx --out ./INLUX_SiliconCraft_Titles_v4.1.drfx
+
+# 0c. Convert any ComfyUI API workflow into a Drag-and-Drop ComfyUI UI Canvas .json (100% offline)
+siliconcraft api-to-ui ./workflow_api.json --out ./workflow_ui.json
 
 # 0b. Generate 1-click $0 local Word-JSON transcription command (Apple Silicon mlx-whisper / WhisperX / faster-whisper)
 siliconcraft whisper-cmd ./interview.mp4 --model large-v3-turbo --language auto

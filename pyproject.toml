@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inlux-siliconcraft"
-version = "2.5.0"
-description = "AI-Agent-Native Zero-Jitter MacWhisper/WhisperX Karaoke + ProRes 4444 Alpha + Double-Click Resolve .drfx Title Pack + True Split-Edit J/L-Cut Single-Master .otio/.fcpxml + 28-Rule Mac MPS Linter & ISO-BMFF MP4 Box QC CLI + MCP"
+version = "2.6.0"
+description = "Zero-Jitter MacWhisper/WhisperX Karaoke + ProRes 4444 Alpha + 6-Template Native Resolve .drfx + True Split-Edit J/L-Cut .otio/.fcpxml + Drag-Drop ComfyUI UI Canvas Converter + 28-Rule Mac MPS CLI & MCP"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "INLUX Studio", email = "support@sitepulsefoundry.com"}]

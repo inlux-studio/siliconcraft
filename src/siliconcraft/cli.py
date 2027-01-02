@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .local_comfy_ui import convert_comfy_api_to_ui_canvas
 from .local_doctor import run_doctor
 from .local_karaoke import (
     ALLOWED_KARAOKE_THEMES,
@@ -247,6 +248,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_crt.add_argument("--ffmpeg", default="")
     p_crt.add_argument("--ffprobe", default="")
 
+    p_ui = sub.add_parser("api-to-ui", help="Convert ComfyUI API JSON into a drag-and-drop ComfyUI UI Canvas workflow .json (100% offline)")
+    p_ui.add_argument("workflow", help="Path to ComfyUI *_api.json workflow")
+    p_ui.add_argument("--out", default="", help="Output UI canvas .json path (default: <stem>_ui.json)")
+    p_ui.add_argument("--title", default="INLUX SiliconCraft Zero-CUDA Workflow", help="Canvas Note title")
+
     sub.add_parser("mcp", help="Run local stdio MCP server for Claude Code / Cursor / Codex / Antigravity")
     return ap
 
@@ -305,6 +311,20 @@ def main(argv: list[str] | None = None) -> int:
         out_p.write_bytes(raw_bytes)
         meta["written_to"] = str(out_p)
         print(json.dumps(meta, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.cmd == "api-to-ui":
+        src_p = Path(args.workflow)
+        wf = json.loads(src_p.read_text(encoding="utf-8-sig"))
+        ui_graph = convert_comfy_api_to_ui_canvas(
+            wf,
+            title=args.title,
+            note_text=f"Converted from {src_p.name} by INLUX SiliconCraft CLI v{__version__} (100% offline).",
+        )
+        out_p = Path(args.out) if args.out else src_p.with_name(src_p.stem.replace("_api", "") + "_ui.json")
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(ui_graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(json.dumps({"ok": True, "written_to": str(out_p), "nodes": len(ui_graph["nodes"]), "links": len(ui_graph["links"])}, indent=2))
         return 0
 
     if args.cmd == "karaoke":

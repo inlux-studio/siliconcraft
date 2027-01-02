@@ -3,7 +3,7 @@
   "name": "com.sitepulsefoundry.studio/siliconcraft",
   "title": "INLUX Studio — SiliconCraft Video Compiler & QC",
   "description": "Zero-jitter Whisper karaoke + ProRes 4444 alpha + Resolve .drfx + true J/L-Cut .otio + Mac MPS MCP.",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "websiteUrl": "https://studio.sitepulsefoundry.com/",
   "repository": {
     "url": "https://github.com/inlux-studio/siliconcraft",
@@ -19,7 +19,7 @@
     {
       "registryType": "pypi",
       "identifier": "inlux-siliconcraft",
-      "version": "2.5.0",
+      "version": "2.6.0",
       "transport": {
         "type": "stdio"
       },
