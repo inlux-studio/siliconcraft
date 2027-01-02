@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""INLUX Studio — SiliconCraft v4.2 Zero-Terminal 4-Tab Local Studio.
+"""INLUX Studio — SiliconCraft v4.3 Zero-Terminal 4-Tab Local Studio.
 
 Double-click `Launch_SiliconCraft_Studio.command` (macOS) or `Launch_SiliconCraft_Studio.bat` (Windows),
 or run `siliconcraft studio` / `python3 siliconcraft_studio_gui.py`.
 
 Features:
-  1. Media & Transcript -> Resolve Timeline, 10-Template Keyframed .drfx, Burned MP4 & ProRes/VP9 Alpha
-     (with optional local mlx-whisper / whisper-cli zero-upload auto-transcription).
+  1. Media & Transcript -> Resolve Timeline, 10-Template Bidirectional AnimCurves .drfx (with PNG thumbnails),
+     Burned MP4 & ProRes 4444 / VP9 Alpha (with automatic Zero-libass RGBA fallback for standard Homebrew macOS FFmpeg).
   2. Local Real-File 10-Bit Broadcast QC (ffprobe + EBU R128 loudness) + SHA-256 HTML Client Cert + 1-Click Auto-Fix.
-  3. ComfyUI Zero-CUDA 11-Workflow Auditor (Mac Studio 1,012-node validated) + Real HuggingFace URLs + API->UI Converter.
-  4. Monthly Drops & License Sync (1-click sync of latest Mac MPS model rules & animated .drfx drops via Polar Key).
+  3. ComfyUI Zero-CUDA 11-Workflow Auditor (Mac Studio 1,012-node validated) + 25/25 Ungated HF URLs + API->UI Converter.
+  4. Monthly Drops & License Sync (downloads & unpacks subscriber-only .drfx + Mac MPS workflow ZIPs via Polar Key).
 
 100% offline by default (pure stdlib HTTP server bound strictly to 127.0.0.1); zero video upload ever.
 Copyright (c) 2027 INLUX Studio. All rights reserved.
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import platform
@@ -30,6 +31,7 @@ import tempfile
 import threading
 import urllib.request
 import webbrowser
+import zipfile
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,7 +64,7 @@ try:
     )
     HAS_PRO_CORE = True
 except Exception:
-    SILICONCRAFT_VERSION = "4.2.0"
+    SILICONCRAFT_VERSION = "4.3.0"
     from siliconcraft.local_comfy_ui import convert_comfy_api_to_ui_canvas  # type: ignore
     from siliconcraft.local_karaoke import (  # type: ignore
         build_offline_karaoke_pack,
@@ -286,6 +288,271 @@ def _compile_timeline_payload(body: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_FF_FILTER_CACHE: dict[tuple[str, str], bool] = {}
+
+_MINI_FONT_5X7: dict[str, tuple[int, ...]] = {
+    "A": (0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11), "B": (0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E),
+    "C": (0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E), "D": (0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C),
+    "E": (0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F), "F": (0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10),
+    "G": (0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F), "H": (0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11),
+    "I": (0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E), "J": (0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C),
+    "K": (0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11), "L": (0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F),
+    "M": (0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11), "N": (0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11),
+    "O": (0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E), "P": (0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10),
+    "Q": (0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D), "R": (0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11),
+    "S": (0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E), "T": (0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04),
+    "U": (0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E), "V": (0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04),
+    "W": (0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11), "X": (0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11),
+    "Y": (0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04), "Z": (0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F),
+    "0": (0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E), "1": (0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E),
+    "2": (0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F), "3": (0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E),
+    "4": (0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02), "5": (0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E),
+    "6": (0x0E, 0x10, 0x10, 0x1E, 0x11, 0x11, 0x0E), "7": (0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08),
+    "8": (0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E), "9": (0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C),
+    "-": (0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00), ".": (0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C),
+    ",": (0x00, 0x00, 0x00, 0x00, 0x04, 0x04, 0x08), "!": (0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04),
+    "?": (0x0E, 0x11, 0x01, 0x06, 0x04, 0x00, 0x04), ":": (0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00),
+    "/": (0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10), "'": (0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00),
+    " ": (0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00),
+}
+
+
+def _ffmpeg_has_filter(ff_bin: str, filter_name: str = "ass") -> bool:
+    key = (ff_bin, filter_name)
+    if key in _FF_FILTER_CACHE:
+        return _FF_FILTER_CACHE[key]
+    try:
+        pr = subprocess.run([ff_bin, "-hide_banner", "-filters"], capture_output=True, text=True, timeout=10)
+        ok = bool(re.search(rf"\b{re.escape(filter_name)}\b", pr.stdout or ""))
+    except Exception:
+        ok = False
+    _FF_FILTER_CACHE[key] = ok
+    return ok
+
+
+def _has_pillow() -> bool:
+    try:
+        import PIL.Image  # type: ignore  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def _ass_time_to_sec(ts: str) -> float:
+    m = re.match(r"^\s*(\d+):(\d{2}):(\d{2})[\.,](\d{1,3})\s*$", ts.strip())
+    if not m:
+        return 0.0
+    h, mn, s, cs = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
+    frac = int(cs) / (100.0 if len(cs) == 2 else (1000.0 if len(cs) == 3 else 10.0))
+    return h * 3600.0 + mn * 60.0 + s + frac
+
+
+def _ass_bgr_to_rgb(bgr_hex: str) -> tuple[int, int, int]:
+    h = re.sub(r"[^0-9A-Fa-f]", "", bgr_hex)
+    if len(h) >= 6:
+        h = h[-6:]
+        return (int(h[4:6], 16), int(h[2:4], 16), int(h[0:2], 16))
+    return (255, 255, 255)
+
+
+def _parse_ass_dialogue_events(ass_txt: str) -> list[tuple[float, float, tuple[tuple[str, tuple[int, int, int]], ...]]]:
+    """Parse ASS Dialogue lines into (start_sec, end_sec, ((segment_text, rgb), ...)) preserving per-word active highlight color."""
+    events: list[tuple[float, float, tuple[tuple[str, tuple[int, int, int]], ...]]] = []
+    default_rgb = (255, 255, 255)
+    for raw_ln in ass_txt.splitlines():
+        ln = raw_ln.strip()
+        if not ln.startswith("Dialogue:"):
+            continue
+        parts = ln[9:].split(",", 9)
+        if len(parts) < 10:
+            continue
+        st = _ass_time_to_sec(parts[1])
+        en = _ass_time_to_sec(parts[2])
+        if en <= st:
+            continue
+        body = parts[9].replace("\\N", " ").replace("\\n", " ")
+        segs: list[tuple[str, tuple[int, int, int]]] = []
+        cur_rgb = default_rgb
+        pos = 0
+        for m in re.finditer(r"\{([^}]*)\}", body):
+            if m.start() > pos:
+                chunk = body[pos:m.start()]
+                if chunk:
+                    segs.append((chunk, cur_rgb))
+            tag_str = m.group(1)
+            cm = re.search(r"\\(?:1?c)&H([0-9A-Fa-f]{6,8})&?", tag_str)
+            if cm:
+                cur_rgb = _ass_bgr_to_rgb(cm.group(1))
+            elif "\\r" in tag_str:
+                cur_rgb = default_rgb
+            pos = m.end()
+        if pos < len(body):
+            tail = body[pos:]
+            if tail:
+                segs.append((tail, cur_rgb))
+        clean_segs = tuple((t, c) for t, c in segs if t)
+        if clean_segs:
+            events.append((st, en, clean_segs))
+    return events
+
+
+def _find_system_bold_font(size_px: int) -> Any:
+    from PIL import ImageFont  # type: ignore
+
+    cands = [
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/PingFang.ttc",
+        r"C:\Windows\Fonts\arialbd.ttf",
+        r"C:\Windows\Fonts\msjhbd.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    for p in cands:
+        if Path(p).is_file():
+            try:
+                return ImageFont.truetype(p, size_px)
+            except Exception:
+                continue
+    return ImageFont.load_default()
+
+
+def _render_caption_rgba_pillow(width: int, height: int, segs: tuple[tuple[str, tuple[int, int, int]], ...]) -> bytes:
+    from PIL import Image, ImageDraw  # type: ignore
+
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    if not segs:
+        return img.tobytes()
+    draw = ImageDraw.Draw(img)
+    is_vert = height > width
+    font_px = max(36, int((width * 0.072) if is_vert else (height * 0.056)))
+    font = _find_system_bold_font(font_px)
+    stroke_w = max(3, int(font_px * 0.09))
+
+    # Measure total line width and auto-scale down if wider than 88% safe width
+    full_txt = "".join(t for t, _ in segs).strip()
+    if not full_txt:
+        return img.tobytes()
+    bb = draw.textbbox((0, 0), full_txt, font=font, stroke_width=stroke_w)
+    tw = max(1, bb[2] - bb[0])
+    max_w = int(width * 0.88)
+    if tw > max_w:
+        font_px = max(22, int(font_px * (max_w / tw)))
+        font = _find_system_bold_font(font_px)
+        stroke_w = max(2, int(font_px * 0.09))
+        bb = draw.textbbox((0, 0), full_txt, font=font, stroke_width=stroke_w)
+        tw = max(1, bb[2] - bb[0])
+    th = max(1, bb[3] - bb[1])
+
+    # Safe-zone Y positioning (9:16 above TikTok/Reels HUD; 16:9 lower-third)
+    y_center = int(height * (0.72 if is_vert else 0.84))
+    y0 = max(24, min(height - th - 24, y_center - th // 2))
+    x_cur = max(20, (width - tw) // 2)
+
+    # Subtle translucent cinema pill backing for crystal legibility on bright frames
+    pad_x, pad_y = max(18, int(font_px * 0.34)), max(10, int(font_px * 0.22))
+    draw.rounded_rectangle(
+        [max(12, x_cur - pad_x), max(12, y0 - pad_y), min(width - 12, x_cur + tw + pad_x), min(height - 12, y0 + th + pad_y)],
+        radius=max(10, int(font_px * 0.20)),
+        fill=(8, 10, 14, 172),
+    )
+
+    for txt, rgb in segs:
+        if not txt:
+            continue
+        draw.text((x_cur + 3, y0 + 4), txt, font=font, fill=(0, 0, 0, 190))
+        draw.text((x_cur, y0), txt, font=font, fill=(rgb[0], rgb[1], rgb[2], 255), stroke_width=stroke_w, stroke_fill=(10, 12, 16, 245))
+        seg_bb = draw.textbbox((0, 0), txt, font=font)
+        x_cur += max(0, seg_bb[2] - seg_bb[0])
+    return img.tobytes()
+
+
+def _render_caption_rgba_stdlib(width: int, height: int, segs: tuple[tuple[str, tuple[int, int, int]], ...]) -> bytes:
+    """Zero-dependency pure-stdlib RGBA fallback if neither libass nor Pillow is installed."""
+    buf = bytearray(width * height * 4)
+    if not segs:
+        return bytes(buf)
+    full_txt = "".join(t for t, _ in segs).upper()
+    if not full_txt.strip():
+        return bytes(buf)
+    scale = max(3, min(10, int((width * 0.84) / max(1, len(full_txt) * 6))))
+    tw = len(full_txt) * 6 * scale
+    th = 7 * scale
+    y_center = int(height * (0.72 if height > width else 0.84))
+    y0 = max(16, min(height - th - 16, y_center - th // 2))
+    x0 = max(16, (width - tw) // 2)
+
+    def _fill(xa: int, ya: int, xb: int, yb: int, r: int, g: int, b: int, a: int) -> None:
+        x1, x2 = max(0, xa), min(width, xb)
+        y1, y2 = max(0, ya), min(height, yb)
+        row = bytes((r, g, b, a)) * max(0, x2 - x1)
+        for yy in range(y1, y2):
+            s = (yy * width + x1) * 4
+            buf[s : s + len(row)] = row
+
+    _fill(x0 - 18, y0 - 14, x0 + tw + 18, y0 + th + 14, 8, 10, 14, 185)
+    cx = x0
+    for txt, rgb in segs:
+        for ch in txt.upper():
+            glyph = _MINI_FONT_5X7.get(ch, _MINI_FONT_5X7[" "])
+            for gy, bits in enumerate(glyph):
+                for gx in range(5):
+                    if bits & (1 << (4 - gx)):
+                        _fill(cx + gx * scale + 2, y0 + gy * scale + 2, cx + (gx + 1) * scale + 2, y0 + (gy + 1) * scale + 2, 0, 0, 0, 220)
+                        _fill(cx + gx * scale, y0 + gy * scale, cx + (gx + 1) * scale, y0 + (gy + 1) * scale, rgb[0], rgb[1], rgb[2], 255)
+            cx += 6 * scale
+    return bytes(buf)
+
+
+def _stream_rgba_captions_to_ffmpeg(
+    cmd: list[str],
+    *,
+    width: int,
+    height: int,
+    fps: float,
+    duration_sec: float,
+    ass_txt: str,
+    timeout: int = 240,
+) -> tuple[str, int, str]:
+    """Stream cached RGBA subtitle frames directly into FFmpeg pipe:0 (works without libass on every macOS Homebrew FFmpeg)."""
+    use_pil = _has_pillow()
+    engine_name = "pillow_rgba_pipe" if use_pil else "stdlib_rgba_pipe"
+    render_fn = _render_caption_rgba_pillow if use_pil else _render_caption_rgba_stdlib
+    events = _parse_ass_dialogue_events(ass_txt)
+    total_frames = max(1, int(round(duration_sec * fps)))
+    empty_frame = bytes(width * height * 4)
+    cache: dict[tuple[tuple[str, tuple[int, int, int]], ...], bytes] = {}
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    assert proc.stdin is not None and proc.stderr is not None
+    try:
+        for fi in range(total_frames):
+            t = fi / fps
+            active_segs: tuple[tuple[str, tuple[int, int, int]], ...] = ()
+            for st, en, segs in events:
+                if st <= t < en:
+                    active_segs = segs
+                    break
+            if not active_segs:
+                frame_bytes = empty_frame
+            else:
+                frame_bytes = cache.get(active_segs)
+                if frame_bytes is None:
+                    frame_bytes = render_fn(width, height, active_segs)
+                    cache[active_segs] = frame_bytes
+            proc.stdin.write(frame_bytes)
+    except BrokenPipeError:
+        pass
+    finally:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+    err_txt = proc.stderr.read().decode("utf-8", errors="replace")
+    rc = proc.wait(timeout=timeout)
+    return engine_name, rc, err_txt
+
+
 def _render_local_alpha(body: dict[str, Any]) -> dict[str, Any]:
     ff = _detect_bin("ffmpeg")
     if not ff:
@@ -303,34 +570,65 @@ def _render_local_alpha(body: dict[str, Any]) -> dict[str, Any]:
     proj = "".join(c if c.isalnum() or c in "_-" else "_" for c in str(body.get("project_name") or "SiliconCraft"))[:48] or "SiliconCraft"
     ext = "webm" if fmt == "webm" else "mov"
     out_file = out_dir / f"{proj}_karaoke_alpha.{ext}"
-    with tempfile.TemporaryDirectory(prefix="sc_gui_") as td:
-        ass_path = Path(td) / "captions.ass"
-        ass_path.write_text(ass_txt, encoding="utf-8")
-        ass_esc = _ff_escape(ass_path)
+
+    if _ffmpeg_has_filter(ff, "ass") and not bool(body.get("force_zero_libass", False)):
+        engine_used = "libass"
+        with tempfile.TemporaryDirectory(prefix="sc_gui_") as td:
+            ass_path = Path(td) / "captions.ass"
+            ass_path.write_text(ass_txt, encoding="utf-8")
+            ass_esc = _ff_escape(ass_path)
+            if fmt == "webm":
+                cmd = [
+                    ff, "-nostdin", "-y", "-f", "lavfi",
+                    "-i", f"color=c=black@0.0:s={width}x{height}:r={fps:.3f}:d={dur:.2f}",
+                    "-vf", f"format=rgba,ass='{ass_esc}',format=yuva420p",
+                    "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "28", "-auto-alt-ref", "0",
+                    str(out_file),
+                ]
+            else:
+                cmd = [
+                    ff, "-nostdin", "-y", "-f", "lavfi",
+                    "-i", f"color=c=black@0.0:s={width}x{height}:r={fps:.3f}:d={dur:.2f}",
+                    "-vf", f"format=rgba,ass='{ass_esc}',format=yuva444p12le",
+                    "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p12le", "-alpha_bits", "16",
+                    str(out_file),
+                ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            if proc.returncode != 0 or not out_file.is_file():
+                raise RuntimeError(f"FFmpeg render failed (rc={proc.returncode}): {proc.stderr[-350:]}")
+    else:
         if fmt == "webm":
             cmd = [
-                ff, "-nostdin", "-y", "-f", "lavfi",
-                "-i", f"color=c=black@0.0:s={width}x{height}:r={fps:.3f}:d={dur:.2f}",
-                "-vf", f"format=rgba,ass='{ass_esc}',format=yuva420p",
+                ff, "-y", "-f", "rawvideo", "-pix_fmt", "rgba",
+                "-s", f"{width}x{height}", "-r", f"{fps:.3f}", "-i", "pipe:0",
                 "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "28", "-auto-alt-ref", "0",
                 str(out_file),
             ]
         else:
             cmd = [
-                ff, "-nostdin", "-y", "-f", "lavfi",
-                "-i", f"color=c=black@0.0:s={width}x{height}:r={fps:.3f}:d={dur:.2f}",
-                "-vf", f"format=rgba,ass='{ass_esc}',format=yuva444p12le",
+                ff, "-y", "-f", "rawvideo", "-pix_fmt", "rgba",
+                "-s", f"{width}x{height}", "-r", f"{fps:.3f}", "-i", "pipe:0",
                 "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p12le", "-alpha_bits", "16",
                 str(out_file),
             ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-        if proc.returncode != 0 or not out_file.is_file():
-            raise RuntimeError(f"FFmpeg render failed (rc={proc.returncode}): {proc.stderr[-350:]}")
-    return {"ok": True, "format": fmt, "output_path": str(out_file), "size_kb": round(out_file.stat().st_size / 1024.0, 2)}
+        engine_used, rc, err_txt = _stream_rgba_captions_to_ffmpeg(
+            cmd, width=width, height=height, fps=fps, duration_sec=dur, ass_txt=ass_txt, timeout=240
+        )
+        if rc != 0 or not out_file.is_file():
+            raise RuntimeError(f"FFmpeg zero-libass alpha render failed (rc={rc}): {err_txt[-350:]}")
+
+    return {
+        "ok": True,
+        "format": fmt,
+        "render_engine": engine_used,
+        "output_path": str(out_file),
+        "size_kb": round(out_file.stat().st_size / 1024.0, 2),
+    }
 
 
 def _render_burned_mp4(body: dict[str, Any]) -> dict[str, Any]:
     ff = _detect_bin("ffmpeg")
+    fp = _detect_bin("ffprobe")
     if not ff:
         raise FileNotFoundError("FFmpeg not found on PATH (on macOS install with: brew install ffmpeg).")
     media_str = str(body.get("source_media_path") or "").strip().strip('"').strip("'")
@@ -344,25 +642,79 @@ def _render_burned_mp4(body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Compile a timeline first to generate .ass subtitles.")
     aspect = str(body.get("aspect") or "9:16")
     out_w, out_h = (1080, 1920) if aspect == "9:16" else (1920, 1080)
+    fps = float(body.get("fps") or 24.0)
+    dur = max(1.0, min(300.0, float(body.get("duration_sec") or 10.0)))
+    has_audio = True
+    if fp:
+        try:
+            pr = subprocess.run([fp, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(media_p)], capture_output=True, text=True, timeout=15)
+            if pr.returncode == 0:
+                info = json.loads(pr.stdout)
+                probed_dur = float((info.get("format") or {}).get("duration") or 0.0)
+                if probed_dur > 0.2:
+                    dur = min(300.0, probed_dur)
+                streams = info.get("streams") or []
+                has_audio = any(s.get("codec_type") == "audio" for s in streams)
+                vst = next((s for s in streams if s.get("codec_type") == "video"), {})
+                rfps = _parse_frac(str(vst.get("r_frame_rate") or "0/1"))
+                if 10.0 <= rfps <= 120.0:
+                    fps = rfps
+        except Exception:
+            pass
+
     out_dir = Path(body.get("out_dir") or (HERE / "rendered_outputs")).expanduser()
     out_dir.mkdir(parents=True, exist_ok=True)
     proj = "".join(c if c.isalnum() or c in "_-" else "_" for c in str(body.get("project_name") or "SiliconCraft"))[:48] or "SiliconCraft"
     out_file = out_dir / f"{proj}_burned_{aspect.replace(':', 'x')}.mp4"
-    with tempfile.TemporaryDirectory(prefix="sc_burn_") as td:
-        ass_path = Path(td) / "captions.ass"
-        ass_path.write_text(ass_txt, encoding="utf-8")
-        ass_esc = _ff_escape(ass_path)
-        vf = f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},ass='{ass_esc}'"
+
+    if _ffmpeg_has_filter(ff, "ass") and not bool(body.get("force_zero_libass", False)):
+        engine_used = "libass"
+        with tempfile.TemporaryDirectory(prefix="sc_burn_") as td:
+            ass_path = Path(td) / "captions.ass"
+            ass_path.write_text(ass_txt, encoding="utf-8")
+            ass_esc = _ff_escape(ass_path)
+            vf = f"scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h},ass='{ass_esc}'"
+            cmd = [
+                ff, "-nostdin", "-y", "-i", str(media_p),
+                "-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+            ]
+            if has_audio:
+                cmd.extend(["-c:a", "aac", "-b:a", "192k"])
+            else:
+                cmd.append("-an")
+            cmd.extend(["-movflags", "+faststart", str(out_file)])
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            if proc.returncode != 0 or not out_file.is_file():
+                raise RuntimeError(f"FFmpeg burned render failed (rc={proc.returncode}): {proc.stderr[-350:]}")
+    else:
         cmd = [
-            ff, "-nostdin", "-y", "-i", str(media_p),
-            "-vf", vf, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
-            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out_file),
+            ff, "-y", "-i", str(media_p),
+            "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{out_w}x{out_h}", "-r", f"{fps:.3f}", "-i", "pipe:0",
+            "-filter_complex", f"[0:v]scale={out_w}:{out_h}:force_original_aspect_ratio=increase,crop={out_w}:{out_h}[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]",
+            "-map", "[v]",
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        if proc.returncode != 0 or not out_file.is_file():
-            raise RuntimeError(f"FFmpeg burned render failed (rc={proc.returncode}): {proc.stderr[-350:]}")
-    return {"ok": True, "output_path": str(out_file), "size_kb": round(out_file.stat().st_size / 1024.0, 2)}
+        if has_audio:
+            cmd.extend(["-map", "0:a?", "-c:a", "aac", "-b:a", "192k"])
+        else:
+            cmd.append("-an")
+        cmd.extend([
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+            "-movflags", "+faststart", str(out_file),
+        ])
+        engine_used, rc, err_txt = _stream_rgba_captions_to_ffmpeg(
+            cmd, width=out_w, height=out_h, fps=fps, duration_sec=dur, ass_txt=ass_txt, timeout=300
+        )
+        if rc != 0 or not out_file.is_file():
+            raise RuntimeError(f"FFmpeg zero-libass burned render failed (rc={rc}): {err_txt[-350:]}")
+
+    return {
+        "ok": True,
+        "render_engine": engine_used,
+        "output_path": str(out_file),
+        "size_kb": round(out_file.stat().st_size / 1024.0, 2),
+    }
 
 
 def _parse_frac(s: str) -> float:
@@ -519,7 +871,7 @@ def _run_local_qc_autofix(body: dict[str, Any]) -> dict[str, Any]:
 def _sync_monthly_drop(body: dict[str, Any]) -> dict[str, Any]:
     api_base = str(body.get("api_base") or "https://studio.sitepulsefoundry.com").rstrip("/")
     key = str(body.get("license_key") or "").strip()
-    headers = {"User-Agent": "INLUX-SiliconCraft-LocalStudio/4.2"}
+    headers = {"User-Agent": "INLUX-SiliconCraft-LocalStudio/4.3"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(f"{api_base}/api/v1/drops/latest", headers=headers)
@@ -530,12 +882,43 @@ def _sync_monthly_drop(body: dict[str, Any]) -> dict[str, Any]:
     drop_id = str(data.get("drop_id") or "latest")
     out_json = drops_dir / f"drop_{drop_id}.json"
     out_json.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    extracted_files: list[str] = []
+    bundle_downloaded = False
+    bundle_url = str(data.get("subscriber_bundle_url") or "")
+    if key and bundle_url and data.get("entitlement") == "pro_drop_unlocked":
+        try:
+            breq = urllib.request.Request(bundle_url, headers=headers)
+            with urllib.request.urlopen(breq, timeout=45) as bresp:
+                zbytes = bresp.read()
+            target_sub = drops_dir / drop_id
+            target_sub.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
+                for member in zf.namelist():
+                    if member.endswith("/") or ".." in Path(member).parts:
+                        continue
+                    dest = (target_sub / member).resolve()
+                    if not str(dest).startswith(str(target_sub.resolve())):
+                        continue
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(zf.read(member))
+                    extracted_files.append(str(dest.relative_to(drops_dir)))
+            bundle_downloaded = True
+        except Exception as exc:
+            data["bundle_sync_warning"] = str(exc)
+
     if key:
         (HERE / ".siliconcraft_license.json").write_text(
             json.dumps({"license_key": key, "synced_at": datetime.now(timezone.utc).isoformat()}, indent=2),
             encoding="utf-8",
         )
-    return {"ok": True, "saved_to": str(out_json), "drop": data}
+    return {
+        "ok": True,
+        "saved_to": str(out_json),
+        "bundle_downloaded": bundle_downloaded,
+        "extracted_files": extracted_files,
+        "drop": data,
+    }
 
 
 def _list_bundled_workflows() -> list[dict[str, Any]]:
@@ -566,14 +949,20 @@ def _system_doctor() -> dict[str, Any]:
     ff = _detect_bin("ffmpeg")
     fp = _detect_bin("ffprobe")
     wh = _detect_whisper()
-    drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.2.drfx"
+    has_ass = _ffmpeg_has_filter(ff, "ass") if ff else False
+    has_pil = _has_pillow()
+    sub_engine = "libass" if has_ass else ("pillow_rgba_pipe" if has_pil else "stdlib_rgba_pipe")
+    drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.3.drfx"
     if not drfx_p.is_file():
-        drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.1.drfx"
+        drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.2.drfx"
     return {
         "os": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "python": platform.python_version(),
         "edition": "Cinema Pro / Studio Team" if HAS_PRO_CORE else "Core Kit",
         "ffmpeg_detected": bool(ff),
+        "ffmpeg_has_libass": has_ass,
+        "pillow_available": has_pil,
+        "subtitle_render_engine": sub_engine,
         "ffprobe_detected": bool(fp),
         "whisper_engine": wh["engine"],
         "whisper_available": wh["available"],
@@ -588,7 +977,7 @@ GUI_HTML = r"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>INLUX SiliconCraft v4.2 - Local Studio</title>
+  <title>INLUX SiliconCraft v4.3 - Local Studio</title>
   <style>
     :root {
       --void: #07080A; --base: #090A0C; --surface: #111216; --elev: #181A20;
@@ -645,7 +1034,7 @@ GUI_HTML = r"""<!DOCTYPE html>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">INLUX SILICONCRAFT v4.2 &middot; LOCAL STUDIO</div>
+    <div class="brand">INLUX SILICONCRAFT v4.3 &middot; LOCAL STUDIO</div>
     <div id="sys-pill" class="pill">100% OFFLINE &middot; ZERO UPLOAD</div>
   </header>
   <main class="wrap">
@@ -672,13 +1061,13 @@ GUI_HTML = r"""<!DOCTYPE html>
           </div>
           <textarea id="nle-src" aria-label="Transcript input"></textarea>
           <div class="row-3">
-            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v42" /></div>
+            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v43" /></div>
             <div><label>Aspect Ratio</label><select id="nle-aspect"><option value="9:16">9:16 Shorts / Reels</option><option value="16:9">16:9 4K Cinema</option></select></div>
             <div><label>Karaoke Theme</label><select id="nle-theme"><option value="hormozi_pop">Hormozi Pop</option><option value="minimal_cinema">Minimal Cinema</option><option value="podcast_pill">Podcast Pill</option><option value="neon_clean">High-Contrast Clean</option></select></div>
           </div>
           <div class="actions">
             <button type="button" class="btn btn-primary" onclick="compileNle()">Compile Timeline &amp; Captions</button>
-            <button type="button" class="btn" onclick="downloadDrfx()">Download 10-Template Animated .drfx</button>
+            <button type="button" class="btn" onclick="downloadDrfx()">Download 10-Template AnimCurves .drfx (with PNG Thumbs)</button>
           </div>
         </div>
 

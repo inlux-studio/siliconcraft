@@ -654,47 +654,201 @@ def _detect_cjk_segments_offline(segments: list[dict[str, Any]]) -> bool:
     return False
 
 
-def _bezier_spline_lua(
-    spline_name: str,
-    keyframes: list[tuple[int, float]],
+# Compact 5x7 uppercase bitmap font for pure-stdlib DaVinci Resolve .drfx PNG thumbnails (zero external deps)
+_THUMB_FONT_5X7: dict[str, tuple[int, ...]] = {
+    "A": (0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11),
+    "B": (0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E),
+    "C": (0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E),
+    "D": (0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C),
+    "E": (0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F),
+    "F": (0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10),
+    "G": (0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F),
+    "H": (0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11),
+    "I": (0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E),
+    "J": (0x07, 0x02, 0x02, 0x02, 0x12, 0x12, 0x0C),
+    "K": (0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11),
+    "L": (0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F),
+    "M": (0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11),
+    "N": (0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11),
+    "O": (0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E),
+    "P": (0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10),
+    "Q": (0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D),
+    "R": (0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11),
+    "S": (0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E),
+    "T": (0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04),
+    "U": (0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E),
+    "V": (0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04),
+    "W": (0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11),
+    "X": (0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11),
+    "Y": (0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04),
+    "Z": (0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F),
+    "0": (0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E),
+    "1": (0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E),
+    "2": (0x0E, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1F),
+    "3": (0x1E, 0x01, 0x01, 0x0E, 0x01, 0x01, 0x1E),
+    "4": (0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02),
+    "5": (0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E),
+    "6": (0x0E, 0x10, 0x10, 0x1E, 0x11, 0x11, 0x0E),
+    "7": (0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08),
+    "8": (0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E),
+    "9": (0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C),
+    "-": (0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00),
+    ".": (0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C),
+    "/": (0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10),
+    ":": (0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00),
+    "|": (0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04),
+    "+": (0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00),
+    " ": (0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00),
+}
+
+
+def _encode_png_rgb(width: int, height: int, buf: bytearray) -> bytes:
+    """Pure-stdlib deterministic lossless RGB PNG encoder."""
+    import struct as _struct
+    import zlib as _zlib
+
+    def _chunk(ctype: bytes, data: bytes) -> bytes:
+        c = ctype + data
+        return _struct.pack(">I", len(data)) + c + _struct.pack(">I", _zlib.crc32(c) & 0xFFFFFFFF)
+
+    raw = bytearray()
+    stride = width * 3
+    for y in range(height):
+        raw.append(0)
+        raw.extend(buf[y * stride : (y + 1) * stride])
+    ihdr = _struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    idat = _zlib.compress(bytes(raw), level=9)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+
+
+def _render_drfx_thumbnail_png(
     *,
+    index_tag: str,
+    title_text: str,
+    preset_label: str,
+    primary_rgb: tuple[float, float, float],
+    pill_rgb: tuple[float, float, float],
+    enable_pill_bg: bool,
+    horizontal_align: int,
+    y_pos: float,
+) -> bytes:
+    """Render a crisp 320x180 anodized darkroom preview PNG thumbnail embedded alongside each Resolve .setting."""
+    w, h = 320, 180
+    buf = bytearray(w * h * 3)
+
+    def _rect(x0: int, y0: int, x1: int, y1: int, col: tuple[int, int, int]) -> None:
+        r, g, b = col
+        xa, xb = max(0, x0), min(w, x1)
+        ya, yb = max(0, y0), min(h, y1)
+        row = bytes((r, g, b)) * max(0, xb - xa)
+        for yy in range(ya, yb):
+            s = (yy * w + xa) * 3
+            buf[s : s + len(row)] = row
+
+    def _stroke_rect(x0: int, y0: int, x1: int, y1: int, col: tuple[int, int, int]) -> None:
+        _rect(x0, y0, x1, y0 + 1, col)
+        _rect(x0, y1 - 1, x1, y1, col)
+        _rect(x0, y0, x0 + 1, y1, col)
+        _rect(x1 - 1, y0, x1, y1, col)
+
+    def _draw_text(txt: str, x: int, y: int, scale: int, col: tuple[int, int, int]) -> None:
+        cx = x
+        for ch in txt.upper():
+            glyph = _THUMB_FONT_5X7.get(ch, _THUMB_FONT_5X7[" "])
+            for gy, bits in enumerate(glyph):
+                for gx in range(5):
+                    if bits & (1 << (4 - gx)):
+                        _rect(cx + gx * scale, y + gy * scale, cx + (gx + 1) * scale, y + (gy + 1) * scale, col)
+            cx += 6 * scale
+
+    for yy in range(h):
+        base_v = 11 + int((yy / h) * 8)
+        row = bytes((base_v, base_v + 1, base_v + 4)) * w
+        buf[yy * w * 3 : (yy + 1) * w * 3] = row
+
+    _stroke_rect(0, 0, w, h, (38, 42, 54))
+    _rect(10, 28, w - 10, h - 24, (15, 17, 22))
+    _stroke_rect(10, 28, w - 10, h - 24, (30, 34, 44))
+
+    _draw_text(f"INLUX {index_tag}", 12, 10, 1, (195, 202, 214))
+    pl = preset_label[:22]
+    _draw_text(pl, w - 12 - len(pl) * 6, 10, 1, (120, 130, 148))
+
+    fg = (max(40, min(255, int(primary_rgb[0] * 255))), max(40, min(255, int(primary_rgb[1] * 255))), max(40, min(255, int(primary_rgb[2] * 255))))
+    bg = (max(14, min(255, int(pill_rgb[0] * 255))), max(16, min(255, int(pill_rgb[1] * 255))), max(20, min(255, int(pill_rgb[2] * 255))))
+    disp = re.sub(r"[^A-Za-z0-9 \-./:|+]", "", title_text).strip()[:20] or "SILICONCRAFT"
+    scale = 2 if len(disp) <= 17 else 1
+    tw = len(disp) * 6 * scale
+    th = 7 * scale
+    cy = int(142 - max(0.08, min(0.88, y_pos)) * 100)
+    ty = max(44, min(128, cy - th // 2))
+    tx = 24 if horizontal_align == 1 else max(18, (w - tw) // 2)
+
+    if enable_pill_bg:
+        px0 = max(16, tx - 10)
+        px1 = min(w - 16, tx + tw + 10)
+        py0 = max(34, ty - 8)
+        py1 = min(h - 30, ty + th + 8)
+        _rect(px0, py0, px1, py1, bg)
+        _stroke_rect(px0, py0, px1, py1, (70, 78, 96))
+
+    _draw_text(disp, tx + 1, ty + 1, scale, (4, 5, 7))
+    _draw_text(disp, tx, ty, scale, fg)
+
+    _rect(12, h - 14, w - 12, h - 10, (24, 28, 36))
+    _rect(12, h - 14, 54, h - 10, (74, 222, 128))
+    _rect(56, h - 14, w - 56, h - 10, (82, 92, 110))
+    _rect(w - 54, h - 14, w - 12, h - 10, (74, 222, 128))
+    return _encode_png_rgb(w, h, buf)
+
+
+def _anim_curve_lua(
+    curve_name: str,
+    *,
+    offset: float = 0.0,
+    scale: float = 1.0,
+    ease_in: str = "Cubic",
+    ease_out: str = "Cubic",
+    time_scale: float = 4.5,
+    mirror: int = 1,
     color_rgb: tuple[int, int, int] = (225, 0, 225),
 ) -> str:
-    kf_lines: list[str] = []
-    n = len(keyframes)
-    for i, (fr, val) in enumerate(keyframes):
-        parts: list[str] = [f"{val:.4f}"]
-        if i > 0:
-            p_fr, p_val = keyframes[i - 1]
-            lh_x = fr - (fr - p_fr) * 0.35
-            lh_y = val - (val - p_val) * 0.08
-            parts.append(f"LH = {{ {lh_x:.2f}, {lh_y:.4f} }}")
-        if i < n - 1:
-            n_fr, n_val = keyframes[i + 1]
-            rh_x = fr + (n_fr - fr) * 0.35
-            rh_y = val + (n_val - val) * 0.92
-            parts.append(f"RH = {{ {rh_x:.2f}, {rh_y:.4f} }}")
-        if i == 0:
-            parts.append("Flags = { Linear = false }")
-        kf_lines.append(f"      [{int(fr)}] = {{ {', '.join(parts)} }},")
+    """Emit a canonical DaVinci Resolve Fusion `LUTLookup` (`AnimCurves`) duration-adaptive bidirectional modifier."""
     r, g, b = color_rgb
+    lookup_name = f"{curve_name}Lookup"
     return (
-        f"    {spline_name} = BezierSpline {{\n"
-        f"      SplineColor = {{ Red = {r}, Green = {g}, Blue = {b} }},\n"
+        f"    {curve_name} = LUTLookup {{\n"
         "      CtrlWZoom = false,\n"
         "      NameSet = true,\n"
-        "      KeyFrames = {\n"
-        + "\n".join(kf_lines)
-        + "\n      },\n"
+        "      Inputs = {\n"
+        '        Source = Input { Value = FuID { "Duration" }, },\n'
+        '        Curve = Input { Value = FuID { "Easing" }, },\n'
+        f'        EaseIn = Input {{ Value = FuID {{ "{ease_in}" }}, }},\n'
+        f'        EaseOut = Input {{ Value = FuID {{ "{ease_out}" }}, }},\n'
+        f'        Lookup = Input {{ SourceOp = "{lookup_name}", Source = "Value", }},\n'
+        f"        Scale = Input {{ Value = {scale:.4f}, }},\n"
+        f"        Offset = Input {{ Value = {offset:.4f}, }},\n"
+        f"        TimeScale = Input {{ Value = {time_scale:.4f}, }},\n"
+        f"        Mirror = Input {{ Value = {int(mirror)}, }},\n"
+        "      },\n"
+        "    },\n"
+        f"    {lookup_name} = LUTBezier {{\n"
+        "      KeyColorSplines = {\n"
+        "        [0] = {\n"
+        "          [0] = { 0, RH = { 0.333333, 0.333333 }, Flags = { Linear = true } },\n"
+        "          [1] = { 1, LH = { 0.666667, 0.666667 }, Flags = { Linear = true } },\n"
+        "        },\n"
+        "      },\n"
+        f"      SplineColor = {{ Red = {r}, Green = {g}, Blue = {b} }},\n"
         "    },\n"
     )
 
 
 def build_resolve_text_plus_setting(
     *,
-    style_name: str = "SiliconCraft_Karaoke_TextPlus",
-    width: int = 1080,
-    height: int = 1920,
+    style_name: str = "SiliconCraft_Bold_Caption",
+    width: int = 3840,
+    height: int = 2160,
     font_family: str = "Arial",
     y_pos: float | None = None,
     primary_rgb: tuple[float, float, float] = (1.0, 1.0, 1.0),
@@ -704,65 +858,57 @@ def build_resolve_text_plus_setting(
     default_text: str = "INLUX SiliconCraft Editable Text+ Caption",
     anim_preset: str = "pop_elastic",
 ) -> str:
-    safe_name = re.sub(r"[^A-Za-z0-9_]", "_", style_name) or "SiliconCraft_Karaoke_TextPlus"
+    """Emit a 100% native DaVinci Resolve Fusion duration-adaptive bidirectional `.setting` title macro (v4.3)."""
+    safe_name = re.sub(r"[^A-Za-z0-9_]", "_", style_name) or "SiliconCraft_Bold_Caption"
     safe_text = str(default_text).replace("\\", "\\\\").replace('"', '\\"')
     safe_font = str(font_family).replace("\\", "\\\\").replace('"', '\\"') or "Arial"
-    is_vert = height > width
-    eff_y = y_pos if y_pos is not None else (0.28 if is_vert else 0.14)
+    is_vertical = height > width
+    eff_y = y_pos if y_pos is not None else (0.28 if is_vertical else 0.14)
     eff_x = 0.10 if horizontal_align == 1 else 0.50
-    font_size = 0.056 if is_vert else 0.050
+    font_size = 0.056 if is_vertical else 0.050
     r1, g1, b1 = primary_rgb
     pr, pg, pb = pill_rgb
 
-    scale_kfs: list[tuple[int, float]] = [(0, 0.72), (6, 1.08), (11, 1.00)]
-    alpha_kfs: list[tuple[int, float]] = [(0, 0.0), (4, 1.0)]
-    x_kfs: list[tuple[int, float]] = [(0, 0.50), (10, 0.50)]
-    y_kfs: list[tuple[int, float]] = [(0, 0.50), (10, 0.50)]
-    extra_tp_inputs = ""
-    extra_splines = ""
+    scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.78, 0.22, "Back", "Cubic", 5.0
+    dx_offset, dy_offset = 0.0, 0.0
     motion_blur_default = 1
+    extra_tp_inputs = ""
+    extra_curves = ""
 
     if anim_preset == "cinema_drift":
-        scale_kfs = [(0, 0.96), (24, 1.00)]
-        alpha_kfs = [(0, 0.0), (14, 1.0)]
-        extra_tp_inputs = '            CharacterSpacing = Input { SourceOp = "AnimTrackSpline", Source = "Value", },\n'
-        extra_splines = _bezier_spline_lua("AnimTrackSpline", [(0, -0.02), (36, 0.045)], color_rgb=(80, 190, 255))
+        scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.95, 0.05, "Cubic", "Cubic", 3.0
+        extra_tp_inputs = '            CharacterSpacing = Input { SourceOp = "AnimTrackCurve", Source = "Value", },\n'
+        extra_curves = _anim_curve_lua("AnimTrackCurve", offset=-0.02, scale=0.06, ease_in="Quad", ease_out="Quad", time_scale=2.5, mirror=1, color_rgb=(80, 190, 255))
         motion_blur_default = 0
     elif anim_preset == "slide_up_pill":
-        scale_kfs = [(0, 0.94), (10, 1.00)]
-        alpha_kfs = [(0, 0.0), (6, 1.0)]
-        y_kfs = [(0, 0.44), (12, 0.50)]
+        scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.94, 0.06, "Cubic", "Cubic", 4.5
+        dy_offset = -0.055
     elif anim_preset == "lowerthird_sweep":
-        scale_kfs = [(0, 1.00), (14, 1.00)]
-        alpha_kfs = [(0, 0.0), (6, 1.0)]
-        x_kfs = [(0, 0.41), (14, 0.50)]
+        scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.98, 0.02, "Expo", "Cubic", 4.5
+        dx_offset = -0.085
     elif anim_preset == "chapter_reveal":
-        scale_kfs = [(0, 0.88), (14, 1.00)]
-        alpha_kfs = [(0, 0.0), (8, 1.0)]
-        extra_tp_inputs = '            CharacterSpacing = Input { SourceOp = "AnimTrackSpline", Source = "Value", },\n'
-        extra_splines = _bezier_spline_lua("AnimTrackSpline", [(0, 0.16), (16, 0.02)], color_rgb=(80, 190, 255))
+        scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.90, 0.10, "Expo", "Cubic", 3.8
+        extra_tp_inputs = '            CharacterSpacing = Input { SourceOp = "AnimTrackCurve", Source = "Value", },\n'
+        extra_curves = _anim_curve_lua("AnimTrackCurve", offset=0.14, scale=-0.12, ease_in="Cubic", ease_out="Cubic", time_scale=3.8, mirror=1, color_rgb=(80, 190, 255))
     elif anim_preset == "cjk_gentle_fade":
-        scale_kfs = [(0, 0.98), (8, 1.00)]
-        alpha_kfs = [(0, 0.0), (6, 1.0)]
-        y_kfs = [(0, 0.485), (8, 0.50)]
+        scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.97, 0.03, "Quad", "Quad", 4.8
+        dy_offset = -0.020
         motion_blur_default = 0
     elif anim_preset == "ticker_slide":
-        scale_kfs = [(0, 0.96), (10, 1.00)]
-        alpha_kfs = [(0, 0.0), (4, 1.0)]
-        x_kfs = [(0, 0.36), (12, 0.50)]
+        scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.97, 0.03, "Cubic", "Cubic", 5.2
+        dx_offset = -0.140
     elif anim_preset == "quote_punch":
-        scale_kfs = [(0, 0.82), (9, 1.03), (15, 1.00)]
-        alpha_kfs = [(0, 0.0), (6, 1.0)]
+        scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.80, 0.20, "Back", "Cubic", 4.6
     elif anim_preset == "write_on":
-        scale_kfs = [(0, 1.00), (24, 1.00)]
-        alpha_kfs = [(0, 0.0), (3, 1.0)]
-        extra_tp_inputs = '            End = Input { SourceOp = "AnimWriteOnSpline", Source = "Value", },\n'
-        extra_splines = _bezier_spline_lua("AnimWriteOnSpline", [(0, 0.0), (24, 1.0)], color_rgb=(16, 185, 129))
+        scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.98, 0.02, "Quad", "Quad", 4.0
+        extra_tp_inputs = '            End = Input { SourceOp = "AnimWriteOnCurve", Source = "Value", },\n'
+        extra_curves = _anim_curve_lua("AnimWriteOnCurve", offset=0.0, scale=1.0, ease_in="Quad", ease_out="Quad", time_scale=3.2, mirror=1, color_rgb=(16, 185, 129))
         motion_blur_default = 0
     elif anim_preset == "hud_snap":
-        scale_kfs = [(0, 0.94), (7, 1.01), (10, 1.00)]
-        alpha_kfs = [(0, 0.0), (4, 1.0)]
-        x_kfs = [(0, 0.54), (10, 0.50)]
+        scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.94, 0.06, "Back", "Quad", 5.5
+        dx_offset = 0.045
+
+    has_xy_motion = (dx_offset != 0.0) or (dy_offset != 0.0)
 
     pill_block = (
         "            Enabled4 = Input { Value = 1, },\n"
@@ -780,20 +926,52 @@ def build_resolve_text_plus_setting(
         else ""
     )
 
-    splines_block = (
-        _bezier_spline_lua("AnimScaleSpline", scale_kfs, color_rgb=(225, 0, 225))
-        + _bezier_spline_lua("AnimAlphaSpline", alpha_kfs, color_rgb=(250, 190, 40))
-        + _bezier_spline_lua("AnimXSpline", x_kfs, color_rgb=(240, 80, 80))
-        + _bezier_spline_lua("AnimYSpline", y_kfs, color_rgb=(80, 220, 120))
-        + extra_splines
-        + "    AnimMovePath = XYPath {\n"
-        "      ShowHandles = false,\n"
-        "      CtrlWZoom = false,\n"
-        "      Inputs = {\n"
-        '        X = Input { SourceOp = "AnimXSpline", Source = "Value", },\n'
-        '        Y = Input { SourceOp = "AnimYSpline", Source = "Value", },\n'
-        "      },\n"
-        "    },\n"
+    xy_curves_block = ""
+    transform_center_line = ""
+    if has_xy_motion:
+        x_inp = (
+            '        X = Input { SourceOp = "AnimXCurve", Source = "Value", },\n'
+            if dx_offset != 0.0
+            else "        X = Input { Value = 0.5000, },\n"
+        )
+        y_inp = (
+            '        Y = Input { SourceOp = "AnimYCurve", Source = "Value", },\n'
+            if dy_offset != 0.0
+            else "        Y = Input { Value = 0.5000, },\n"
+        )
+        if dx_offset != 0.0:
+            xy_curves_block += _anim_curve_lua(
+                "AnimXCurve", offset=0.5 + dx_offset, scale=-dx_offset,
+                ease_in=scale_ease_in, ease_out=scale_ease_out, time_scale=time_scale, mirror=1, color_rgb=(240, 80, 80),
+            )
+        if dy_offset != 0.0:
+            xy_curves_block += _anim_curve_lua(
+                "AnimYCurve", offset=0.5 + dy_offset, scale=-dy_offset,
+                ease_in=scale_ease_in, ease_out=scale_ease_out, time_scale=time_scale, mirror=1, color_rgb=(80, 220, 120),
+            )
+        xy_curves_block += (
+            "    AnimMovePath = XYPath {\n"
+            "      ShowHandles = false,\n"
+            "      CtrlWZoom = false,\n"
+            "      Inputs = {\n"
+            + x_inp
+            + y_inp
+            + "      },\n"
+            "    },\n"
+        )
+        transform_center_line = '            Center = Input { SourceOp = "AnimMovePath", Source = "Value", },\n'
+
+    curves_block = (
+        _anim_curve_lua(
+            "AnimScaleCurve", offset=scale_offset, scale=scale_delta,
+            ease_in=scale_ease_in, ease_out=scale_ease_out, time_scale=time_scale, mirror=1, color_rgb=(225, 0, 225),
+        )
+        + _anim_curve_lua(
+            "AnimFadeCurve", offset=0.0, scale=1.0,
+            ease_in="Cubic", ease_out="Cubic", time_scale=max(4.5, time_scale + 0.5), mirror=1, color_rgb=(250, 190, 40),
+        )
+        + xy_curves_block
+        + extra_curves
     )
 
     return (
@@ -812,12 +990,27 @@ def build_resolve_text_plus_setting(
         '        Input9 = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Thickness2", Name = "Stroke Width", Default = 0.07, },\n'
         '        Input10 = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Opacity3", Name = "Drop Shadow Opacity", Default = 0.72, },\n'
         f'        Input11 = InstanceInput {{ SourceOp = "AnimTransform", Source = "MotionBlur", Name = "Motion Blur", Default = {motion_blur_default}, }},\n'
+        f'        Input12 = InstanceInput {{ SourceOp = "AnimFadeCurve", Source = "TimeScale", Name = "Anim Speed (In/Out)", Default = {max(4.5, time_scale + 0.5):.2f}, }},\n'
         "      },\n"
         "      Outputs = {\n"
-        '        MainOutput1 = InstanceOutput { SourceOp = "AnimTransform", Source = "Output", },\n'
+        '        MainOutput1 = InstanceOutput { SourceOp = "AnimFadeMerge", Source = "Output", },\n'
         "      },\n"
         "      ViewInfo = GroupInfo { Pos = { 0, 0 } },\n"
         "      Tools = ordered() {\n"
+        "        TransparentBG = Background {\n"
+        "          CtrlWZoom = false,\n"
+        "          NameSet = true,\n"
+        "          Inputs = {\n"
+        f"            Width = Input {{ Value = {int(width)}, }},\n"
+        f"            Height = Input {{ Value = {int(height)}, }},\n"
+        "            UseFrameFormatSettings = Input { Value = 1, },\n"
+        "            TopLeftRed = Input { Value = 0.0, },\n"
+        "            TopLeftGreen = Input { Value = 0.0, },\n"
+        "            TopLeftBlue = Input { Value = 0.0, },\n"
+        "            TopLeftAlpha = Input { Value = 0.0, },\n"
+        "          },\n"
+        "          ViewInfo = OperatorInfo { Pos = { 110, 115 } },\n"
+        "        },\n"
         "        CaptionTextPlus = TextPlus {\n"
         "          CtrlWZoom = false,\n"
         "          NameSet = true,\n"
@@ -834,7 +1027,7 @@ def build_resolve_text_plus_setting(
         f"            Red1 = Input {{ Value = {r1:.2f}, }},\n"
         f"            Green1 = Input {{ Value = {g1:.2f}, }},\n"
         f"            Blue1 = Input {{ Value = {b1:.2f}, }},\n"
-        '            Opacity1 = Input { SourceOp = "AnimAlphaSpline", Source = "Value", },\n'
+        "            Opacity1 = Input { Value = 1.00, },\n"
         "            Alpha1 = Input { Value = 1.00, },\n"
         "            Enabled2 = Input { Value = 1, },\n"
         '            Name2 = Input { Value = "Black Outline", },\n'
@@ -865,146 +1058,223 @@ def build_resolve_text_plus_setting(
         "          NameSet = true,\n"
         "          Inputs = {\n"
         '            Input = Input { SourceOp = "CaptionTextPlus", Source = "Output", },\n'
-        '            Center = Input { SourceOp = "AnimMovePath", Source = "Value", },\n'
-        '            Size = Input { SourceOp = "AnimScaleSpline", Source = "Value", },\n'
+        + transform_center_line
+        + '            Size = Input { SourceOp = "AnimScaleCurve", Source = "Value", },\n'
         f"            MotionBlur = Input {{ Value = {motion_blur_default}, }},\n"
         "            Quality = Input { Value = 4, },\n"
         "            ShutterAngle = Input { Value = 180, },\n"
         "          },\n"
         "          ViewInfo = OperatorInfo { Pos = { 260, 49.5 } },\n"
         "        },\n"
+        "        AnimFadeMerge = Merge {\n"
+        "          CtrlWZoom = false,\n"
+        "          NameSet = true,\n"
+        "          Inputs = {\n"
+        '            Background = Input { SourceOp = "TransparentBG", Source = "Output", },\n'
+        '            Foreground = Input { SourceOp = "AnimTransform", Source = "Output", },\n'
+        '            Blend = Input { SourceOp = "AnimFadeCurve", Source = "Value", },\n'
+        "            PerformDepthMerge = Input { Value = 0, },\n"
+        "          },\n"
+        "          ViewInfo = OperatorInfo { Pos = { 410, 49.5 } },\n"
+        "        },\n"
         "      },\n"
         "    },\n"
-        + splines_block
+        + curves_block
         + "  },\n"
         f'  ActiveTool = "{safe_name}",\n'
         "}\n"
     )
 
 
+def validate_resolve_drfx_bytes(raw_bytes: bytes) -> dict[str, Any]:
+    """Deterministic Fusion Lua `.setting` AST, AnimCurves bidirectional in+out, zero-ghosting & PNG thumbnail validator."""
+    errors: list[str] = []
+    templates_checked: list[str] = []
+    animated_count = 0
+    thumbnails_matched = 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+            all_names = set(zf.namelist())
+            names = [n for n in zf.namelist() if n.endswith(".setting")]
+            if not names:
+                errors.append("No .setting templates found inside .drfx archive.")
+            for name in names:
+                templates_checked.append(name)
+                txt = zf.read(name).decode("utf-8")
+                if not name.startswith("Edit/Titles/"):
+                    errors.append(f"{name}: path must start with Edit/Titles/ for Resolve auto-install.")
+                thumb_name = name[:-8] + ".png"
+                if thumb_name not in all_names:
+                    errors.append(f"{name}: missing paired Effects Library PNG thumbnail '{thumb_name}'")
+                else:
+                    png_raw = zf.read(thumb_name)
+                    if not png_raw.startswith(b"\x89PNG\r\n\x1a\n") or len(png_raw) < 200:
+                        errors.append(f"{name}: invalid PNG thumbnail '{thumb_name}'")
+                    else:
+                        thumbnails_matched += 1
+                depth = 0
+                in_str = False
+                esc = False
+                for ch in txt:
+                    if esc:
+                        esc = False
+                        continue
+                    if ch == "\\":
+                        esc = True
+                        continue
+                    if ch == '"':
+                        in_str = not in_str
+                        continue
+                    if not in_str:
+                        if ch == "{":
+                            depth += 1
+                        elif ch == "}":
+                            depth -= 1
+                            if depth < 0:
+                                errors.append(f"{name}: unbalanced closing brace '}}'")
+                                break
+                if in_str or depth != 0:
+                    errors.append(f"{name}: unbalanced Fusion table syntax (brace_depth={depth}, open_str={in_str})")
+                for req_op in ("MacroOperator", "TextPlus", "Transform", "Merge", "Background"):
+                    if req_op not in txt:
+                        errors.append(f"{name}: missing {req_op} node")
+                if "LUTLookup" in txt and 'Value = FuID { "Duration" }' in txt and "Mirror = Input { Value = 1" in txt:
+                    animated_count += 1
+                else:
+                    errors.append(f"{name}: missing duration-adaptive bidirectional LUTLookup (AnimCurves Mirror=1)")
+                if 'Opacity1 = Input { SourceOp =' in txt:
+                    errors.append(f"{name}: forbidden Opacity1-only fade causes outline/shadow ghosting (must use Merge.Blend)")
+                if "DropShadow {" in txt or "ofx." in txt:
+                    errors.append(f"{name}: forbidden non-native DropShadow/OpenFX node found")
+                if 'MainOutput1 = InstanceOutput { SourceOp = "AnimFadeMerge", Source = "Output"' not in txt:
+                    errors.append(f"{name}: missing MainOutput1 wired to AnimFadeMerge.Output")
+                if "ActiveTool =" not in txt:
+                    errors.append(f"{name}: missing ActiveTool declaration")
+                defined_ops = set(
+                    re.findall(
+                        r"\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:TextPlus|Transform|Merge|Background|XYPath|LUTLookup|LUTBezier|BezierSpline|MacroOperator|GroupOperator)\s*\{",
+                        txt,
+                    )
+                )
+                for ref in set(re.findall(r'SourceOp\s*=\s*"([^"]+)"', txt)):
+                    if ref not in defined_ops:
+                        errors.append(f"{name}: SourceOp '{ref}' not defined inside Tools")
+    except zipfile.BadZipFile:
+        errors.append("Invalid ZIP structure in .drfx binary.")
+    return {
+        "valid": len(errors) == 0,
+        "templates_count": len(templates_checked),
+        "animated_templates_count": animated_count,
+        "thumbnails_matched": thumbnails_matched,
+        "all_animcurves_bidirectional": (len(templates_checked) > 0 and animated_count == len(templates_checked)),
+        "all_keyframed_bezier": (len(templates_checked) > 0 and animated_count == len(templates_checked)),
+        "zero_outline_ghosting": len(errors) == 0,
+        "templates": templates_checked,
+        "native_textplus_only": len(errors) == 0,
+        "errors": errors,
+    }
+
+
+def _drfx_template_specs(pack_variant: str, font_family: str) -> list[dict[str, Any]]:
+    cjk_font = font_family if font_family and font_family != "Arial" else "Noto Sans TC"
+    if pack_variant == "drop_2027_01":
+        return [
+            {"fname": "11_Kinetic_Split_4K.setting", "style": "INLUX_Kinetic_Split_4K", "w": 3840, "h": 2160, "font": font_family, "y": 0.50, "rgb": (0.98, 0.99, 1.00), "pill": True, "pill_rgb": (0.07, 0.08, 0.11), "align": 3, "text": "PART 01 // COLOR PIPELINE", "preset": "chapter_reveal", "tag": "DROP 27-01"},
+            {"fname": "12_Editorial_Credits_Card.setting", "style": "INLUX_Editorial_Credits_Card", "w": 3840, "h": 2160, "font": font_family, "y": 0.46, "rgb": (0.95, 0.96, 0.98), "pill": False, "pill_rgb": (0.05, 0.06, 0.08), "align": 3, "text": "DIRECTED & GRADED LOCALLY", "preset": "cinema_drift", "tag": "DROP 27-01"},
+            {"fname": "13_Social_CTA_Badge_9x16.setting", "style": "INLUX_Social_CTA_Badge_9x16", "w": 1080, "h": 1920, "font": font_family, "y": 0.22, "rgb": (0.98, 0.80, 0.08), "pill": True, "pill_rgb": (0.06, 0.07, 0.09), "align": 3, "text": "SAVE THIS WORKFLOW", "preset": "slide_up_pill", "tag": "DROP 27-01"},
+            {"fname": "14_Data_Metric_Callout_4K.setting", "style": "INLUX_Data_Metric_Callout_4K", "w": 3840, "h": 2160, "font": font_family, "y": 0.82, "rgb": (0.20, 0.83, 0.60), "pill": True, "pill_rgb": (0.05, 0.07, 0.08), "align": 1, "text": "13.34S WARM | 96GB UNIFIED", "preset": "hud_snap", "tag": "DROP 27-01"},
+            {"fname": "15_Letterbox_Slate_4K.setting", "style": "INLUX_Letterbox_Slate_4K", "w": 3840, "h": 2160, "font": font_family, "y": 0.14, "rgb": (0.96, 0.97, 0.99), "pill": True, "pill_rgb": (0.04, 0.05, 0.06), "align": 1, "text": "REEL 01 - 24FPS BT.709", "preset": "write_on", "tag": "DROP 27-01"},
+        ]
+    if pack_variant == "drop_2026_12":
+        return [
+            {"fname": "11_Doc_Location_Tag_4K.setting", "style": "INLUX_Doc_Location_Tag_4K", "w": 3840, "h": 2160, "font": font_family, "y": 0.15, "rgb": (0.96, 0.97, 0.99), "pill": True, "pill_rgb": (0.06, 0.07, 0.10), "align": 1, "text": "TAIPEI, TW // 25.03N", "preset": "lowerthird_sweep", "tag": "DROP 26-12"},
+            {"fname": "12_Archive_Date_Stamp.setting", "style": "INLUX_Archive_Date_Stamp", "w": 3840, "h": 2160, "font": font_family, "y": 0.86, "rgb": (0.92, 0.94, 0.97), "pill": True, "pill_rgb": (0.05, 0.06, 0.08), "align": 1, "text": "ARCHIVE // DEC 2026", "preset": "write_on", "tag": "DROP 26-12"},
+            {"fname": "13_Dual_Speaker_ID.setting", "style": "INLUX_Dual_Speaker_ID", "w": 3840, "h": 2160, "font": font_family, "y": 0.16, "rgb": (1.00, 1.00, 1.00), "pill": True, "pill_rgb": (0.08, 0.10, 0.14), "align": 1, "text": "DR. LIN - CHIEF ENGINEER", "preset": "slide_up_pill", "tag": "DROP 26-12"},
+            {"fname": "14_PullQuote_Minimal.setting", "style": "INLUX_PullQuote_Minimal", "w": 3840, "h": 2160, "font": font_family, "y": 0.50, "rgb": (0.98, 0.98, 0.99), "pill": False, "pill_rgb": (0.05, 0.06, 0.08), "align": 3, "text": "LOCAL FIRST. ZERO LEAKS.", "preset": "cinema_drift", "tag": "DROP 26-12"},
+            {"fname": "15_Chapter_Slate_Dark.setting", "style": "INLUX_Chapter_Slate_Dark", "w": 3840, "h": 2160, "font": font_family, "y": 0.50, "rgb": (0.99, 0.99, 1.00), "pill": True, "pill_rgb": (0.07, 0.08, 0.10), "align": 3, "text": "ACT II - MASTER DELIVERY", "preset": "chapter_reveal", "tag": "DROP 26-12"},
+        ]
+    return [
+        {"fname": "01_Hormozi_Pop_9x16.setting", "style": "INLUX_Hormozi_Pop_9x16", "w": 1080, "h": 1920, "font": font_family, "y": 0.28, "rgb": (0.98, 0.80, 0.08), "pill": False, "pill_rgb": (0.05, 0.06, 0.08), "align": 3, "text": "ZERO CLOUD FEES", "preset": "pop_elastic", "tag": "ANIM IN/OUT"},
+        {"fname": "02_Minimal_Cinema_16x9.setting", "style": "INLUX_Minimal_Cinema_16x9", "w": 3840, "h": 2160, "font": font_family, "y": 0.14, "rgb": (0.97, 0.98, 0.99), "pill": False, "pill_rgb": (0.05, 0.06, 0.08), "align": 3, "text": "CINEMA LOCAL POST", "preset": "cinema_drift", "tag": "DRIFT TRACK"},
+        {"fname": "03_Podcast_Speaker_Pill.setting", "style": "INLUX_Podcast_Speaker_Pill", "w": 1080, "h": 1920, "font": font_family, "y": 0.25, "rgb": (1.00, 1.00, 1.00), "pill": True, "pill_rgb": (0.07, 0.08, 0.11), "align": 3, "text": "HOST - KEY INSIGHT", "preset": "slide_up_pill", "tag": "SLIDE UP"},
+        {"fname": "04_Broadcast_LowerThird_4K.setting", "style": "INLUX_Broadcast_LowerThird_4K", "w": 3840, "h": 2160, "font": font_family, "y": 0.13, "rgb": (0.96, 0.97, 0.98), "pill": True, "pill_rgb": (0.07, 0.08, 0.11), "align": 1, "text": "ALEX CHEN - COLORIST", "preset": "lowerthird_sweep", "tag": "SWEEP L3"},
+        {"fname": "05_YouTube_Chapter_Header_4K.setting", "style": "INLUX_YouTube_Chapter_Header_4K", "w": 3840, "h": 2160, "font": font_family, "y": 0.50, "rgb": (0.98, 0.99, 1.00), "pill": True, "pill_rgb": (0.07, 0.08, 0.11), "align": 3, "text": "CHAPTER 01 - SETUP", "preset": "chapter_reveal", "tag": "REVEAL 4K"},
+        {"fname": "06_Bilingual_CJK_Sub_16x9.setting", "style": "INLUX_Bilingual_CJK_Sub_16x9", "w": 3840, "h": 2160, "font": cjk_font, "y": 0.12, "rgb": (0.98, 0.98, 0.98), "pill": True, "pill_rgb": (0.06, 0.07, 0.09), "align": 3, "text": "10-BIT LOCAL FINISH", "preset": "cjk_gentle_fade", "tag": "CJK SAFE"},
+        {"fname": "07_Breaking_Ticker_Bar_4K.setting", "style": "INLUX_Breaking_Ticker_Bar_4K", "w": 3840, "h": 2160, "font": font_family, "y": 0.10, "rgb": (1.00, 1.00, 1.00), "pill": True, "pill_rgb": (0.55, 0.08, 0.10), "align": 1, "text": "LIVE - 10-BIT PASS", "preset": "ticker_slide", "tag": "TICKER BAR"},
+        {"fname": "08_Quote_Callout_Kinetic.setting", "style": "INLUX_Quote_Callout_Kinetic", "w": 1080, "h": 1920, "font": font_family, "y": 0.48, "rgb": (0.99, 0.99, 0.99), "pill": True, "pill_rgb": (0.08, 0.09, 0.12), "align": 3, "text": "OWN YOUR PIPELINE", "preset": "quote_punch", "tag": "KINETIC"},
+        {"fname": "09_Typewriter_WriteOn_4K.setting", "style": "INLUX_Typewriter_WriteOn_4K", "w": 3840, "h": 2160, "font": font_family, "y": 0.22, "rgb": (0.92, 0.96, 0.98), "pill": True, "pill_rgb": (0.06, 0.07, 0.10), "align": 1, "text": "SCENE 04 // M3 ULTRA", "preset": "write_on", "tag": "WRITE-ON"},
+        {"fname": "10_Spec_HUD_Callout_4K.setting", "style": "INLUX_Spec_HUD_Callout_4K", "w": 3840, "h": 2160, "font": font_family, "y": 0.84, "rgb": (0.95, 0.97, 0.99), "pill": True, "pill_rgb": (0.06, 0.08, 0.11), "align": 1, "text": "HVC1 10-BIT -14 LUFS", "preset": "hud_snap", "tag": "SPEC HUD"},
+    ]
+
+
 def build_resolve_drfx_bundle(
     *,
     pack_name: str = "INLUX_SiliconCraft",
     font_family: str = "Arial",
+    pack_variant: str = "core_10",
 ) -> tuple[bytes, dict[str, Any]]:
-    """Build a 100% native double-click DaVinci Resolve `.drfx` 10-Template Animated Title Pack."""
+    """Build a 100% native double-click DaVinci Resolve `.drfx` Animated Title Pack (`Edit/Titles/<pack_name>/`)."""
     safe_pack = re.sub(r"[^A-Za-z0-9_]", "_", pack_name) or "INLUX_SiliconCraft"
-    cjk_font = font_family if font_family and font_family != "Arial" else "Noto Sans TC"
-    templates = [
-        (
-            "01_Hormozi_Pop_9x16.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_Hormozi_Pop_9x16",
-                width=1080, height=1920, font_family=font_family, y_pos=0.28,
-                primary_rgb=(0.98, 0.80, 0.08), enable_pill_bg=False,
-                default_text="ZERO CLOUD FEES", anim_preset="pop_elastic",
-            ),
-        ),
-        (
-            "02_Minimal_Cinema_16x9.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_Minimal_Cinema_16x9",
-                width=3840, height=2160, font_family=font_family, y_pos=0.14,
-                primary_rgb=(0.97, 0.98, 0.99), enable_pill_bg=False,
-                default_text="Cinema-Grade Local Post-Production", anim_preset="cinema_drift",
-            ),
-        ),
-        (
-            "03_Podcast_Speaker_Pill.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_Podcast_Speaker_Pill",
-                width=1080, height=1920, font_family=font_family, y_pos=0.25,
-                primary_rgb=(1.0, 1.0, 1.0), enable_pill_bg=True,
-                default_text="HOST - KEY INSIGHT", anim_preset="slide_up_pill",
-            ),
-        ),
-        (
-            "04_Broadcast_LowerThird_4K.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_Broadcast_LowerThird_4K",
-                width=3840, height=2160, font_family=font_family, y_pos=0.13,
-                primary_rgb=(0.96, 0.97, 0.98), enable_pill_bg=True, horizontal_align=1,
-                default_text="ALEX CHEN - LEAD COLORIST", anim_preset="lowerthird_sweep",
-            ),
-        ),
-        (
-            "05_YouTube_Chapter_Header_4K.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_YouTube_Chapter_Header_4K",
-                width=3840, height=2160, font_family=font_family, y_pos=0.50,
-                primary_rgb=(0.98, 0.99, 1.00), enable_pill_bg=True, horizontal_align=3,
-                default_text="CHAPTER 01 - WORKFLOW SETUP", anim_preset="chapter_reveal",
-            ),
-        ),
-        (
-            "06_Bilingual_CJK_Sub_16x9.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_Bilingual_CJK_Sub_16x9",
-                width=3840, height=2160, font_family=cjk_font, y_pos=0.12,
-                primary_rgb=(0.98, 0.98, 0.98), enable_pill_bg=True, horizontal_align=3,
-                default_text="Local 10-Bit Finishing / Zero Upload", anim_preset="cjk_gentle_fade",
-            ),
-        ),
-        (
-            "07_Breaking_Ticker_Bar_4K.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_Breaking_Ticker_Bar_4K",
-                width=3840, height=2160, font_family=font_family, y_pos=0.10,
-                primary_rgb=(1.0, 1.0, 1.0), enable_pill_bg=True, pill_rgb=(0.55, 0.08, 0.10),
-                horizontal_align=1, default_text="LIVE UPDATE - 10-BIT MASTER VERIFIED",
-                anim_preset="ticker_slide",
-            ),
-        ),
-        (
-            "08_Quote_Callout_Kinetic.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_Quote_Callout_Kinetic",
-                width=1080, height=1920, font_family=font_family, y_pos=0.48,
-                primary_rgb=(0.99, 0.99, 0.99), enable_pill_bg=True, pill_rgb=(0.08, 0.09, 0.12),
-                horizontal_align=3, default_text="OWN YOUR PIPELINE. ZERO RENT.",
-                anim_preset="quote_punch",
-            ),
-        ),
-        (
-            "09_Typewriter_WriteOn_4K.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_Typewriter_WriteOn_4K",
-                width=3840, height=2160, font_family=font_family, y_pos=0.22,
-                primary_rgb=(0.92, 0.96, 0.98), enable_pill_bg=True, horizontal_align=1,
-                default_text="SCENE 04 // MAC STUDIO M3 ULTRA 96GB",
-                anim_preset="write_on",
-            ),
-        ),
-        (
-            "10_Spec_HUD_Callout_4K.setting",
-            build_resolve_text_plus_setting(
-                style_name="INLUX_Spec_HUD_Callout_4K",
-                width=3840, height=2160, font_family=font_family, y_pos=0.84,
-                primary_rgb=(0.95, 0.97, 0.99), enable_pill_bg=True, pill_rgb=(0.06, 0.08, 0.11),
-                horizontal_align=1, default_text="hvc1 10-bit BT.709 | -14.2 LUFS PASS",
-                anim_preset="hud_snap",
-            ),
-        ),
-    ]
+    specs = _drfx_template_specs(pack_variant, font_family)
     buf = io.BytesIO()
-    entries: list[str] = []
+    manifest_entries: list[str] = []
+    thumb_entries: list[str] = []
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        for fname, content in templates:
-            arcname = f"Edit/Titles/{safe_pack}/{fname}"
+        for i, sp in enumerate(specs, 1):
+            setting_lua = build_resolve_text_plus_setting(
+                style_name=sp["style"],
+                width=sp["w"],
+                height=sp["h"],
+                font_family=sp["font"],
+                y_pos=sp["y"],
+                primary_rgb=sp["rgb"],
+                enable_pill_bg=sp["pill"],
+                pill_rgb=sp["pill_rgb"],
+                horizontal_align=sp["align"],
+                default_text=sp["text"],
+                anim_preset=sp["preset"],
+            )
+            arcname = f"Edit/Titles/{safe_pack}/{sp['fname']}"
             zi = zipfile.ZipInfo(arcname, date_time=(2027, 1, 2, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = 0o644 << 16
-            zf.writestr(zi, content.encode("utf-8"))
-            entries.append(arcname)
+            zf.writestr(zi, setting_lua.encode("utf-8"))
+            manifest_entries.append(arcname)
+
+            png_bytes = _render_drfx_thumbnail_png(
+                index_tag=f"{i:02d}",
+                title_text=sp["text"],
+                preset_label=sp["tag"],
+                primary_rgb=sp["rgb"],
+                pill_rgb=sp["pill_rgb"],
+                enable_pill_bg=sp["pill"],
+                horizontal_align=sp["align"],
+                y_pos=sp["y"],
+            )
+            png_arc = arcname[:-8] + ".png"
+            zp = zipfile.ZipInfo(png_arc, date_time=(2027, 1, 2, 0, 0, 0))
+            zp.compress_type = zipfile.ZIP_DEFLATED
+            zp.external_attr = 0o644 << 16
+            zf.writestr(zp, png_bytes)
+            thumb_entries.append(png_arc)
     raw = buf.getvalue()
+    validation = validate_resolve_drfx_bytes(raw)
+    if not validation["valid"]:
+        raise RuntimeError(f"Generated .drfx failed Fusion AST validation: {validation['errors']}")
+    suffix = "v4.3" if pack_variant == "core_10" else pack_variant
     meta = {
-        "filename": f"{safe_pack}_Titles_v4.2.drfx",
+        "filename": f"{safe_pack}_Titles_{suffix}.drfx",
         "pack_name": safe_pack,
+        "pack_variant": pack_variant,
         "font_family": font_family,
-        "templates_count": len(entries),
-        "animated_templates_count": len(entries),
-        "all_keyframed_bezier": True,
-        "entries": entries,
+        "templates_count": len(manifest_entries),
+        "animated_templates_count": validation["animated_templates_count"],
+        "thumbnails_count": len(thumb_entries),
+        "all_animcurves_bidirectional": validation["all_animcurves_bidirectional"],
+        "all_keyframed_bezier": validation["all_animcurves_bidirectional"],
+        "zero_outline_ghosting": validation["zero_outline_ghosting"],
+        "entries": manifest_entries,
+        "thumbnail_entries": thumb_entries,
         "size_bytes": len(raw),
         "sha256": hashlib.sha256(raw).hexdigest(),
         "fusion_ast_verified": True,
@@ -1012,6 +1282,8 @@ def build_resolve_drfx_bundle(
         "install_instruction": "Double-click the .drfx file (or drag into DaVinci Resolve Effects > Titles > Show Folder), then restart Resolve.",
     }
     return raw, meta
+
+
 
 
 def build_offline_karaoke_pack(

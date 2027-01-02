@@ -257,8 +257,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_gui.add_argument("--port", type=int, default=8410, help="Local port (default: 8410)")
     p_gui.add_argument("--no-browser", action="store_true", help="Start server without opening browser")
 
-    p_drop = sub.add_parser("sync-drop", help="Fetch latest Monthly Drop (Mac MPS rule updates + 10-template animated .drfx metadata)")
+    p_drop = sub.add_parser("sync-drop", help="Fetch latest Monthly Drop & unpack subscriber-only .drfx + Mac MPS workflow ZIP")
     p_drop.add_argument("--out", default="", help="Optional output JSON path")
+    p_drop.add_argument("--out-dir", default="./monthly_drops", help="Directory to unpack subscriber Drop ZIP (default: ./monthly_drops)")
 
     sub.add_parser("mcp", help="Run local stdio MCP server for Claude Code / Cursor / Codex / Antigravity")
     return ap
@@ -275,7 +276,9 @@ def main(argv: list[str] | None = None) -> int:
             gui_argv.append("--no-browser")
         return gui_main(gui_argv)
     if args.cmd == "sync-drop":
+        import io
         import urllib.request
+        import zipfile
         base = (args.api_base or "https://studio.sitepulsefoundry.com").rstrip("/")
         hdrs = {"User-Agent": f"INLUX-SiliconCraft-CLI/{__version__}"}
         if args.api_key:
@@ -283,6 +286,24 @@ def main(argv: list[str] | None = None) -> int:
         req = urllib.request.Request(f"{base}/api/v1/drops/latest", headers=hdrs)
         with urllib.request.urlopen(req, timeout=20) as resp:
             drop_data = json.loads(resp.read().decode("utf-8"))
+        b_url = str(drop_data.get("subscriber_bundle_url") or "")
+        if args.api_key and b_url and drop_data.get("entitlement") == "pro_drop_unlocked":
+            breq = urllib.request.Request(b_url, headers=hdrs)
+            with urllib.request.urlopen(breq, timeout=45) as bresp:
+                zbytes = bresp.read()
+            target_dir = Path(args.out_dir).expanduser() / str(drop_data.get("drop_id") or "latest")
+            target_dir.mkdir(parents=True, exist_ok=True)
+            extracted = []
+            with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
+                for member in zf.namelist():
+                    if member.endswith("/") or ".." in Path(member).parts:
+                        continue
+                    dest = (target_dir / member).resolve()
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(zf.read(member))
+                    extracted.append(str(dest))
+            drop_data["bundle_extracted_to"] = str(target_dir)
+            drop_data["bundle_extracted_files"] = extracted
         if args.out:
             Path(args.out).write_text(json.dumps(drop_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(json.dumps(drop_data, indent=2, ensure_ascii=False))
