@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""INLUX Studio — SiliconCraft v4.3 Zero-Terminal 4-Tab Local Studio.
+"""INLUX Studio — SiliconCraft v4.4 Zero-Terminal 4-Tab Local Studio.
 
 Double-click `Launch_SiliconCraft_Studio.command` (macOS) or `Launch_SiliconCraft_Studio.bat` (Windows),
 or run `siliconcraft studio` / `python3 siliconcraft_studio_gui.py`.
 
 Features:
-  1. Media & Transcript -> Resolve Timeline, 10-Template Bidirectional AnimCurves .drfx (with PNG thumbnails),
-     Burned MP4 & ProRes 4444 / VP9 Alpha (with automatic Zero-libass RGBA fallback for standard Homebrew macOS FFmpeg).
+  1. Media & Transcript -> Resolve Timeline, 10-Template Trapezoidal AnimCurves .drfx (Mirror=0, 10 PNG thumbs),
+     Cinema-Grade CJK+Latin Active-Word 1.14x Pop-Scale Burned MP4, ProRes 4444 Alpha & VP9 Alpha (alpha_mode=1)
+     — works out-of-the-box on standard Homebrew macOS FFmpeg WITHOUT libass.
   2. Local Real-File 10-Bit Broadcast QC (ffprobe + EBU R128 loudness) + SHA-256 HTML Client Cert + 1-Click Auto-Fix.
   3. ComfyUI Zero-CUDA 11-Workflow Auditor (Mac Studio 1,012-node validated) + 25/25 Ungated HF URLs + API->UI Converter.
   4. Monthly Drops & License Sync (downloads & unpacks subscriber-only .drfx + Mac MPS workflow ZIPs via Polar Key).
@@ -64,7 +65,7 @@ try:
     )
     HAS_PRO_CORE = True
 except Exception:
-    SILICONCRAFT_VERSION = "4.3.0"
+    SILICONCRAFT_VERSION = "4.4.0"
     from siliconcraft.local_comfy_ui import convert_comfy_api_to_ui_canvas  # type: ignore
     from siliconcraft.local_karaoke import (  # type: ignore
         build_offline_karaoke_pack,
@@ -396,74 +397,174 @@ def _parse_ass_dialogue_events(ass_txt: str) -> list[tuple[float, float, tuple[t
     return events
 
 
-def _find_system_bold_font(size_px: int) -> Any:
+_CJK_CHAR_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]")
+
+
+def _contains_cjk(text: str) -> bool:
+    return bool(_CJK_CHAR_RE.search(text or ""))
+
+
+def _find_system_bold_font(size_px: int, *, needs_cjk: bool = False) -> Any:
     from PIL import ImageFont  # type: ignore
 
-    cands = [
-        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-        "/System/Library/Fonts/HelveticaNeue.ttc",
-        "/System/Library/Fonts/SFNS.ttf",
-        "/System/Library/Fonts/PingFang.ttc",
-        r"C:\Windows\Fonts\arialbd.ttf",
-        r"C:\Windows\Fonts\msjhbd.ttc",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    cjk_cands: list[tuple[str, int]] = [
+        ("/System/Library/Fonts/PingFang.ttc", 2),
+        ("/System/Library/Fonts/PingFang.ttc", 0),
+        ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+        ("/System/Library/Fonts/Hiragino Sans GB.ttc", 1),
+        ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+        ("/System/Library/Fonts/Supplemental/Songti.ttc", 0),
+        (r"C:\Windows\Fonts\msjhbd.ttc", 0),
+        (r"C:\Windows\Fonts\msyhbd.ttc", 0),
+        (r"C:\Windows\Fonts\msjh.ttc", 0),
+        ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 0),
+        ("/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc", 0),
     ]
-    for p in cands:
+    latin_cands: list[tuple[str, int]] = [
+        ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", 0),
+        ("/System/Library/Fonts/HelveticaNeue.ttc", 1),
+        ("/System/Library/Fonts/SFNS.ttf", 0),
+        (r"C:\Windows\Fonts\arialbd.ttf", 0),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
+    ]
+    ordered = (cjk_cands + latin_cands) if needs_cjk else (latin_cands + cjk_cands)
+    for p, idx in ordered:
         if Path(p).is_file():
             try:
-                return ImageFont.truetype(p, size_px)
+                return ImageFont.truetype(p, size_px, index=idx)
             except Exception:
-                continue
+                try:
+                    return ImageFont.truetype(p, size_px)
+                except Exception:
+                    continue
     return ImageFont.load_default()
 
 
+def _wrap_colored_segments(
+    draw: Any,
+    segs: tuple[tuple[str, tuple[int, int, int]], ...],
+    font_base: Any,
+    font_hi: Any,
+    max_w: int,
+    stroke_w: int,
+) -> list[list[tuple[str, tuple[int, int, int], bool]]]:
+    """Split colored segments into up to 2 balanced lines preserving per-word active highlight state."""
+    tokens: list[tuple[str, tuple[int, int, int], bool]] = []
+    for txt, rgb in segs:
+        is_hi = (rgb != (255, 255, 255) and rgb != (248, 250, 252))
+        if _contains_cjk(txt):
+            # Keep Latin/numeric runs intact while allowing clean CJK breaks
+            for piece in re.findall(r"[A-Za-z0-9._\-+:/]+|\s+|.", txt):
+                if piece:
+                    tokens.append((piece, rgb, is_hi))
+        else:
+            for piece in re.findall(r"\S+|\s+", txt):
+                if piece:
+                    tokens.append((piece, rgb, is_hi))
+
+    def _tok_w(tok: tuple[str, tuple[int, int, int], bool]) -> int:
+        f = font_hi if tok[2] else font_base
+        bb = draw.textbbox((0, 0), tok[0], font=f, stroke_width=stroke_w)
+        return max(0, bb[2] - bb[0])
+
+    lines: list[list[tuple[str, tuple[int, int, int], bool]]] = [[]]
+    cur_w = 0
+    for tok in tokens:
+        tw = _tok_w(tok)
+        if lines[-1] and cur_w + tw > max_w and len(lines) < 2:
+            if tok[0].isspace():
+                continue
+            lines.append([tok])
+            cur_w = tw
+        else:
+            if not lines[-1] and tok[0].isspace():
+                continue
+            lines[-1].append(tok)
+            cur_w += tw
+    # Strip trailing whitespace on each line
+    cleaned: list[list[tuple[str, tuple[int, int, int], bool]]] = []
+    for ln in lines:
+        while ln and ln[-1][0].isspace():
+            ln.pop()
+        if ln:
+            cleaned.append(ln)
+    return cleaned or [[]]
+
+
 def _render_caption_rgba_pillow(width: int, height: int, segs: tuple[tuple[str, tuple[int, int, int]], ...]) -> bytes:
+    """Cinema-grade CJK + Latin RGBA caption renderer with active-word 1.14x kinetic pop-scale and balanced 2-line wrap."""
     from PIL import Image, ImageDraw  # type: ignore
 
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     if not segs:
         return img.tobytes()
-    draw = ImageDraw.Draw(img)
-    is_vert = height > width
-    font_px = max(36, int((width * 0.072) if is_vert else (height * 0.056)))
-    font = _find_system_bold_font(font_px)
-    stroke_w = max(3, int(font_px * 0.09))
-
-    # Measure total line width and auto-scale down if wider than 88% safe width
     full_txt = "".join(t for t, _ in segs).strip()
     if not full_txt:
         return img.tobytes()
-    bb = draw.textbbox((0, 0), full_txt, font=font, stroke_width=stroke_w)
-    tw = max(1, bb[2] - bb[0])
-    max_w = int(width * 0.88)
-    if tw > max_w:
-        font_px = max(22, int(font_px * (max_w / tw)))
-        font = _find_system_bold_font(font_px)
-        stroke_w = max(2, int(font_px * 0.09))
-        bb = draw.textbbox((0, 0), full_txt, font=font, stroke_width=stroke_w)
-        tw = max(1, bb[2] - bb[0])
-    th = max(1, bb[3] - bb[1])
 
-    # Safe-zone Y positioning (9:16 above TikTok/Reels HUD; 16:9 lower-third)
-    y_center = int(height * (0.72 if is_vert else 0.84))
-    y0 = max(24, min(height - th - 24, y_center - th // 2))
-    x_cur = max(20, (width - tw) // 2)
+    draw = ImageDraw.Draw(img)
+    is_vert = height > width
+    needs_cjk = _contains_cjk(full_txt)
+    font_px = max(36, int((width * 0.068) if is_vert else (height * 0.054)))
+    font_base = _find_system_bold_font(font_px, needs_cjk=needs_cjk)
+    font_hi = _find_system_bold_font(int(round(font_px * 1.14)), needs_cjk=needs_cjk)
+    stroke_w = max(3, int(font_px * 0.095))
+    max_w = int(width * 0.84)
 
-    # Subtle translucent cinema pill backing for crystal legibility on bright frames
-    pad_x, pad_y = max(18, int(font_px * 0.34)), max(10, int(font_px * 0.22))
-    draw.rounded_rectangle(
-        [max(12, x_cur - pad_x), max(12, y0 - pad_y), min(width - 12, x_cur + tw + pad_x), min(height - 12, y0 + th + pad_y)],
-        radius=max(10, int(font_px * 0.20)),
-        fill=(8, 10, 14, 172),
-    )
+    lines = _wrap_colored_segments(draw, segs, font_base, font_hi, max_w, stroke_w)
 
-    for txt, rgb in segs:
-        if not txt:
-            continue
-        draw.text((x_cur + 3, y0 + 4), txt, font=font, fill=(0, 0, 0, 190))
-        draw.text((x_cur, y0), txt, font=font, fill=(rgb[0], rgb[1], rgb[2], 255), stroke_width=stroke_w, stroke_fill=(10, 12, 16, 245))
-        seg_bb = draw.textbbox((0, 0), txt, font=font)
-        x_cur += max(0, seg_bb[2] - seg_bb[0])
+    # Measure each line width & height (shrinking cleanly if a single unbroken token still overflows)
+    def _measure_lines(fb: Any, fh: Any, sw: int, lns: list[list[tuple[str, tuple[int, int, int], bool]]]) -> list[tuple[int, int]]:
+        out_m: list[tuple[int, int]] = []
+        for ln in lns:
+            lw = 0
+            lh = 1
+            for t, _, is_hi in ln:
+                f = fh if is_hi else fb
+                bb = draw.textbbox((0, 0), t, font=f, stroke_width=sw)
+                lw += max(0, bb[2] - bb[0])
+                lh = max(lh, bb[3] - bb[1])
+            out_m.append((lw, lh))
+        return out_m
+
+    metrics = _measure_lines(font_base, font_hi, stroke_w, lines)
+    max_line_w = max((m[0] for m in metrics), default=1)
+    if max_line_w > max_w:
+        scale_down = max(0.55, max_w / max_line_w)
+        font_px = max(24, int(font_px * scale_down))
+        font_base = _find_system_bold_font(font_px, needs_cjk=needs_cjk)
+        font_hi = _find_system_bold_font(int(round(font_px * 1.14)), needs_cjk=needs_cjk)
+        stroke_w = max(2, int(font_px * 0.095))
+        lines = _wrap_colored_segments(draw, segs, font_base, font_hi, max_w, stroke_w)
+        metrics = _measure_lines(font_base, font_hi, stroke_w, lines)
+
+    line_gap = max(10, int(font_px * 0.24))
+    total_h = sum(m[1] for m in metrics) + line_gap * max(0, len(metrics) - 1)
+    max_line_w = max((m[0] for m in metrics), default=1)
+
+    y_center = int(height * (0.71 if is_vert else 0.83))
+    y_top = max(28, min(height - total_h - 28, y_center - total_h // 2))
+    box_x0 = max(14, (width - max_line_w) // 2 - max(22, int(font_px * 0.36)))
+    box_x1 = min(width - 14, (width + max_line_w) // 2 + max(22, int(font_px * 0.36)))
+    box_y0 = max(14, y_top - max(14, int(font_px * 0.26)))
+    box_y1 = min(height - 14, y_top + total_h + max(14, int(font_px * 0.26)))
+
+    draw.rounded_rectangle([box_x0, box_y0, box_x1, box_y1], radius=max(10, int(font_px * 0.22)), fill=(7, 9, 13, 182), outline=(255, 255, 255, 34), width=2)
+
+    cur_y = y_top
+    for ln, (lw, lh) in zip(lines, metrics):
+        cur_x = max(20, (width - lw) // 2)
+        for t, rgb, is_hi in ln:
+            f = font_hi if is_hi else font_base
+            bb = draw.textbbox((0, 0), t, font=f, stroke_width=stroke_w)
+            tw = max(0, bb[2] - bb[0])
+            th = max(1, bb[3] - bb[1])
+            # Vertically center popped active word against the line box
+            y_draw = cur_y + (lh - th) // 2 - bb[1]
+            draw.text((cur_x + 3, y_draw + 4), t, font=f, fill=(0, 0, 0, 200))
+            draw.text((cur_x, y_draw), t, font=f, fill=(rgb[0], rgb[1], rgb[2], 255), stroke_width=stroke_w, stroke_fill=(8, 10, 14, 250))
+            cur_x += tw
+        cur_y += lh + line_gap
     return img.tobytes()
 
 
@@ -583,6 +684,7 @@ def _render_local_alpha(body: dict[str, Any]) -> dict[str, Any]:
                     "-i", f"color=c=black@0.0:s={width}x{height}:r={fps:.3f}:d={dur:.2f}",
                     "-vf", f"format=rgba,ass='{ass_esc}',format=yuva420p",
                     "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "28", "-auto-alt-ref", "0",
+                    "-metadata:s:v:0", "alpha_mode=1",
                     str(out_file),
                 ]
             else:
@@ -602,6 +704,7 @@ def _render_local_alpha(body: dict[str, Any]) -> dict[str, Any]:
                 ff, "-y", "-f", "rawvideo", "-pix_fmt", "rgba",
                 "-s", f"{width}x{height}", "-r", f"{fps:.3f}", "-i", "pipe:0",
                 "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "28", "-auto-alt-ref", "0",
+                "-metadata:s:v:0", "alpha_mode=1",
                 str(out_file),
             ]
         else:
@@ -952,9 +1055,9 @@ def _system_doctor() -> dict[str, Any]:
     has_ass = _ffmpeg_has_filter(ff, "ass") if ff else False
     has_pil = _has_pillow()
     sub_engine = "libass" if has_ass else ("pillow_rgba_pipe" if has_pil else "stdlib_rgba_pipe")
-    drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.3.drfx"
+    drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.4.drfx"
     if not drfx_p.is_file():
-        drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.2.drfx"
+        drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.3.drfx"
     return {
         "os": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "python": platform.python_version(),
@@ -977,7 +1080,7 @@ GUI_HTML = r"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>INLUX SiliconCraft v4.3 - Local Studio</title>
+  <title>INLUX SiliconCraft v4.4 - Local Studio</title>
   <style>
     :root {
       --void: #07080A; --base: #090A0C; --surface: #111216; --elev: #181A20;
@@ -1034,7 +1137,7 @@ GUI_HTML = r"""<!DOCTYPE html>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">INLUX SILICONCRAFT v4.3 &middot; LOCAL STUDIO</div>
+    <div class="brand">INLUX SILICONCRAFT v4.4 &middot; LOCAL STUDIO</div>
     <div id="sys-pill" class="pill">100% OFFLINE &middot; ZERO UPLOAD</div>
   </header>
   <main class="wrap">
@@ -1061,7 +1164,7 @@ GUI_HTML = r"""<!DOCTYPE html>
           </div>
           <textarea id="nle-src" aria-label="Transcript input"></textarea>
           <div class="row-3">
-            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v43" /></div>
+            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v44" /></div>
             <div><label>Aspect Ratio</label><select id="nle-aspect"><option value="9:16">9:16 Shorts / Reels</option><option value="16:9">16:9 4K Cinema</option></select></div>
             <div><label>Karaoke Theme</label><select id="nle-theme"><option value="hormozi_pop">Hormozi Pop</option><option value="minimal_cinema">Minimal Cinema</option><option value="podcast_pill">Podcast Pill</option><option value="neon_clean">High-Contrast Clean</option></select></div>
           </div>

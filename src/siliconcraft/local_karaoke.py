@@ -809,22 +809,45 @@ def _anim_curve_lua(
     scale: float = 1.0,
     ease_in: str = "Cubic",
     ease_out: str = "Cubic",
-    time_scale: float = 4.5,
-    mirror: int = 1,
+    time_scale: float = 1.0,
+    mirror: int = 0,
+    in_end: float = 0.14,
+    out_start: float = 0.86,
+    overshoot: float = 0.0,
     color_rgb: tuple[int, int, int] = (225, 0, 225),
 ) -> str:
-    """Emit a canonical DaVinci Resolve Fusion `LUTLookup` (`AnimCurves`) duration-adaptive bidirectional modifier."""
+    """Emit a canonical DaVinci Resolve Fusion `LUTLookup` (`AnimCurves`) duration-adaptive trapezoidal In-Hold-Out modifier.
+
+    Uses `Curve = "Custom"` + 4/5-point `LUTBezier` (`[0.00]=0 -> [in_end]=1 -> [out_start]=1 -> [1.00]=0`)
+    with `TimeScale = 1.0` and `Mirror = 0`, guaranteeing smooth intro, rock-solid 1.0 mid-clip hold across
+    t in [0.14..0.86], and smooth symmetrical outro on ANY Resolve timeline clip duration (1.5s to 30s+).
+    """
     r, g, b = color_rgb
     lookup_name = f"{curve_name}Lookup"
+    if overshoot > 0.0:
+        peak_t = round(in_end * 0.65, 4)
+        peak_v = round(1.0 + overshoot, 4)
+        spline_rows = (
+            f"          [0.00] = {{ 0.0000, RH = {{ {peak_t * 0.45:.4f}, 0.0000 }}, Flags = {{ Linear = false }} }},\n"
+            f"          [{peak_t:.2f}] = {{ {peak_v:.4f}, LH = {{ {peak_t * 0.72:.4f}, {peak_v:.4f} }}, RH = {{ {(peak_t + in_end) * 0.5:.4f}, {peak_v:.4f} }} }},\n"
+            f"          [{in_end:.2f}] = {{ 1.0000, LH = {{ {(peak_t + in_end) * 0.5:.4f}, 1.0000 }}, RH = {{ {(in_end + out_start) * 0.4:.4f}, 1.0000 }} }},\n"
+            f"          [{out_start:.2f}] = {{ 1.0000, LH = {{ {(in_end + out_start) * 0.6:.4f}, 1.0000 }}, RH = {{ {out_start + (1.0 - out_start) * 0.40:.4f}, 1.0000 }} }},\n"
+            f"          [1.00] = {{ 0.0000, LH = {{ {1.0 - (1.0 - out_start) * 0.40:.4f}, 0.0000 }} }},\n"
+        )
+    else:
+        spline_rows = (
+            f"          [0.00] = {{ 0.0000, RH = {{ {in_end * 0.40:.4f}, 0.0000 }}, Flags = {{ Linear = false }} }},\n"
+            f"          [{in_end:.2f}] = {{ 1.0000, LH = {{ {in_end * 0.60:.4f}, 1.0000 }}, RH = {{ {(in_end + out_start) * 0.4:.4f}, 1.0000 }} }},\n"
+            f"          [{out_start:.2f}] = {{ 1.0000, LH = {{ {(in_end + out_start) * 0.6:.4f}, 1.0000 }}, RH = {{ {out_start + (1.0 - out_start) * 0.40:.4f}, 1.0000 }} }},\n"
+            f"          [1.00] = {{ 0.0000, LH = {{ {1.0 - (1.0 - out_start) * 0.40:.4f}, 0.0000 }} }},\n"
+        )
     return (
         f"    {curve_name} = LUTLookup {{\n"
         "      CtrlWZoom = false,\n"
         "      NameSet = true,\n"
         "      Inputs = {\n"
         '        Source = Input { Value = FuID { "Duration" }, },\n'
-        '        Curve = Input { Value = FuID { "Easing" }, },\n'
-        f'        EaseIn = Input {{ Value = FuID {{ "{ease_in}" }}, }},\n'
-        f'        EaseOut = Input {{ Value = FuID {{ "{ease_out}" }}, }},\n'
+        '        Curve = Input { Value = FuID { "Custom" }, },\n'
         f'        Lookup = Input {{ SourceOp = "{lookup_name}", Source = "Value", }},\n'
         f"        Scale = Input {{ Value = {scale:.4f}, }},\n"
         f"        Offset = Input {{ Value = {offset:.4f}, }},\n"
@@ -835,14 +858,12 @@ def _anim_curve_lua(
         f"    {lookup_name} = LUTBezier {{\n"
         "      KeyColorSplines = {\n"
         "        [0] = {\n"
-        "          [0] = { 0, RH = { 0.333333, 0.333333 }, Flags = { Linear = true } },\n"
-        "          [1] = { 1, LH = { 0.666667, 0.666667 }, Flags = { Linear = true } },\n"
-        "        },\n"
+        + spline_rows
+        + "        },\n"
         "      },\n"
         f"      SplineColor = {{ Red = {r}, Green = {g}, Blue = {b} }},\n"
         "    },\n"
     )
-
 
 def build_resolve_text_plus_setting(
     *,
@@ -878,7 +899,7 @@ def build_resolve_text_plus_setting(
     if anim_preset == "cinema_drift":
         scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.95, 0.05, "Cubic", "Cubic", 3.0
         extra_tp_inputs = '            CharacterSpacing = Input { SourceOp = "AnimTrackCurve", Source = "Value", },\n'
-        extra_curves = _anim_curve_lua("AnimTrackCurve", offset=-0.02, scale=0.06, ease_in="Quad", ease_out="Quad", time_scale=2.5, mirror=1, color_rgb=(80, 190, 255))
+        extra_curves = _anim_curve_lua("AnimTrackCurve", offset=-0.02, scale=0.06, ease_in="Quad", ease_out="Quad", time_scale=1.0, mirror=0, in_end=0.18, out_start=0.82, color_rgb=(80, 190, 255))
         motion_blur_default = 0
     elif anim_preset == "slide_up_pill":
         scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.94, 0.06, "Cubic", "Cubic", 4.5
@@ -889,7 +910,7 @@ def build_resolve_text_plus_setting(
     elif anim_preset == "chapter_reveal":
         scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.90, 0.10, "Expo", "Cubic", 3.8
         extra_tp_inputs = '            CharacterSpacing = Input { SourceOp = "AnimTrackCurve", Source = "Value", },\n'
-        extra_curves = _anim_curve_lua("AnimTrackCurve", offset=0.14, scale=-0.12, ease_in="Cubic", ease_out="Cubic", time_scale=3.8, mirror=1, color_rgb=(80, 190, 255))
+        extra_curves = _anim_curve_lua("AnimTrackCurve", offset=0.14, scale=-0.12, ease_in="Cubic", ease_out="Cubic", time_scale=1.0, mirror=0, in_end=0.15, out_start=0.85, color_rgb=(80, 190, 255))
     elif anim_preset == "cjk_gentle_fade":
         scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.97, 0.03, "Quad", "Quad", 4.8
         dy_offset = -0.020
@@ -902,7 +923,7 @@ def build_resolve_text_plus_setting(
     elif anim_preset == "write_on":
         scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.98, 0.02, "Quad", "Quad", 4.0
         extra_tp_inputs = '            End = Input { SourceOp = "AnimWriteOnCurve", Source = "Value", },\n'
-        extra_curves = _anim_curve_lua("AnimWriteOnCurve", offset=0.0, scale=1.0, ease_in="Quad", ease_out="Quad", time_scale=3.2, mirror=1, color_rgb=(16, 185, 129))
+        extra_curves = _anim_curve_lua("AnimWriteOnCurve", offset=0.0, scale=1.0, ease_in="Quad", ease_out="Quad", time_scale=1.0, mirror=0, in_end=0.18, out_start=0.86, color_rgb=(16, 185, 129))
         motion_blur_default = 0
     elif anim_preset == "hud_snap":
         scale_offset, scale_delta, scale_ease_in, scale_ease_out, time_scale = 0.94, 0.06, "Back", "Quad", 5.5
@@ -942,12 +963,12 @@ def build_resolve_text_plus_setting(
         if dx_offset != 0.0:
             xy_curves_block += _anim_curve_lua(
                 "AnimXCurve", offset=0.5 + dx_offset, scale=-dx_offset,
-                ease_in=scale_ease_in, ease_out=scale_ease_out, time_scale=time_scale, mirror=1, color_rgb=(240, 80, 80),
+                ease_in=scale_ease_in, ease_out=scale_ease_out, time_scale=1.0, mirror=0, in_end=0.14, out_start=0.86, color_rgb=(240, 80, 80),
             )
         if dy_offset != 0.0:
             xy_curves_block += _anim_curve_lua(
                 "AnimYCurve", offset=0.5 + dy_offset, scale=-dy_offset,
-                ease_in=scale_ease_in, ease_out=scale_ease_out, time_scale=time_scale, mirror=1, color_rgb=(80, 220, 120),
+                ease_in=scale_ease_in, ease_out=scale_ease_out, time_scale=1.0, mirror=0, in_end=0.14, out_start=0.86, color_rgb=(80, 220, 120),
             )
         xy_curves_block += (
             "    AnimMovePath = XYPath {\n"
@@ -964,11 +985,12 @@ def build_resolve_text_plus_setting(
     curves_block = (
         _anim_curve_lua(
             "AnimScaleCurve", offset=scale_offset, scale=scale_delta,
-            ease_in=scale_ease_in, ease_out=scale_ease_out, time_scale=time_scale, mirror=1, color_rgb=(225, 0, 225),
+            ease_in=scale_ease_in, ease_out=scale_ease_out, time_scale=1.0, mirror=0,
+            in_end=0.14, out_start=0.86, overshoot=(0.18 if scale_ease_in == "Back" else 0.0), color_rgb=(225, 0, 225),
         )
         + _anim_curve_lua(
             "AnimFadeCurve", offset=0.0, scale=1.0,
-            ease_in="Cubic", ease_out="Cubic", time_scale=max(4.5, time_scale + 0.5), mirror=1, color_rgb=(250, 190, 40),
+            ease_in="Cubic", ease_out="Cubic", time_scale=1.0, mirror=0, in_end=0.12, out_start=0.88, color_rgb=(250, 190, 40),
         )
         + xy_curves_block
         + extra_curves
@@ -990,7 +1012,7 @@ def build_resolve_text_plus_setting(
         '        Input9 = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Thickness2", Name = "Stroke Width", Default = 0.07, },\n'
         '        Input10 = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Opacity3", Name = "Drop Shadow Opacity", Default = 0.72, },\n'
         f'        Input11 = InstanceInput {{ SourceOp = "AnimTransform", Source = "MotionBlur", Name = "Motion Blur", Default = {motion_blur_default}, }},\n'
-        f'        Input12 = InstanceInput {{ SourceOp = "AnimFadeCurve", Source = "TimeScale", Name = "Anim Speed (In/Out)", Default = {max(4.5, time_scale + 0.5):.2f}, }},\n'
+        f'        Input12 = InstanceInput {{ SourceOp = "AnimFadeCurve", Source = "TimeScale", Name = "Anim Timing Scale", Default = 1.00, }},\n'
         "      },\n"
         "      Outputs = {\n"
         '        MainOutput1 = InstanceOutput { SourceOp = "AnimFadeMerge", Source = "Output", },\n'
@@ -1086,12 +1108,35 @@ def build_resolve_text_plus_setting(
     )
 
 
+def _eval_trapezoid_lut_points(txt: str) -> dict[str, Any]:
+    """Parse KeyColorSplines control knots from LUTBezier blocks and mathematically verify In-Hold-Out plateau."""
+    blocks = re.findall(r"KeyColorSplines\s*=\s*\{\s*\[0\]\s*=\s*\{(.*?)\}\s*,\s*\}", txt, flags=re.S)
+    if not blocks:
+        return {"ok": False, "reason": "no_lutbezier_blocks"}
+    for blk in blocks:
+        pts = [(float(m.group(1)), float(m.group(2))) for m in re.finditer(r"\[([0-9.]+)\]\s*=\s*\{\s*(-?[0-9.]+)", blk)]
+        if len(pts) < 4:
+            return {"ok": False, "reason": f"expected_ge4_trapezoid_knots_got_{len(pts)}"}
+        pts.sort(key=lambda x: x[0])
+        # Verify start=0.0 -> hold plateau ~1.0 across middle -> end=0.0
+        if abs(pts[0][0] - 0.0) > 0.01 or abs(pts[0][1] - 0.0) > 0.01:
+            return {"ok": False, "reason": f"bad_start_knot_{pts[0]}"}
+        if abs(pts[-1][0] - 1.0) > 0.01 or abs(pts[-1][1] - 0.0) > 0.01:
+            return {"ok": False, "reason": f"bad_end_knot_{pts[-1]}"}
+        # Last two interior knots must form rock-solid 1.0 hold plateau across >= 55% of clip
+        hold_a, hold_b = pts[-3], pts[-2]
+        if abs(hold_a[1] - 1.0) > 0.01 or abs(hold_b[1] - 1.0) > 0.01 or (hold_b[0] - hold_a[0]) < 0.55:
+            return {"ok": False, "reason": f"missing_mid_hold_plateau_{pts}"}
+    return {"ok": True, "blocks_verified": len(blocks)}
+
+
 def validate_resolve_drfx_bytes(raw_bytes: bytes) -> dict[str, Any]:
-    """Deterministic Fusion Lua `.setting` AST, AnimCurves bidirectional in+out, zero-ghosting & PNG thumbnail validator."""
+    """Deterministic Fusion Lua `.setting` AST, trapezoidal In-Hold-Out AnimCurves, zero-ghosting & PNG thumbnail validator."""
     errors: list[str] = []
     templates_checked: list[str] = []
     animated_count = 0
     thumbnails_matched = 0
+    trapezoid_verified = 0
     try:
         with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
             all_names = set(zf.namelist())
@@ -1138,10 +1183,21 @@ def validate_resolve_drfx_bytes(raw_bytes: bytes) -> dict[str, Any]:
                 for req_op in ("MacroOperator", "TextPlus", "Transform", "Merge", "Background"):
                     if req_op not in txt:
                         errors.append(f"{name}: missing {req_op} node")
-                if "LUTLookup" in txt and 'Value = FuID { "Duration" }' in txt and "Mirror = Input { Value = 1" in txt:
+                if (
+                    "LUTLookup" in txt
+                    and 'Value = FuID { "Duration" }' in txt
+                    and 'Value = FuID { "Custom" }' in txt
+                    and "Mirror = Input { Value = 0," in txt
+                    and "Mirror = Input { Value = 1" not in txt
+                ):
                     animated_count += 1
                 else:
-                    errors.append(f"{name}: missing duration-adaptive bidirectional LUTLookup (AnimCurves Mirror=1)")
+                    errors.append(f"{name}: must use trapezoidal Custom LUTLookup AnimCurves with Mirror=0 (no mid-clip flip)")
+                trap = _eval_trapezoid_lut_points(txt)
+                if trap["ok"]:
+                    trapezoid_verified += 1
+                else:
+                    errors.append(f"{name}: trapezoidal hold curve failed ({trap.get('reason')})")
                 if 'Opacity1 = Input { SourceOp =' in txt:
                     errors.append(f"{name}: forbidden Opacity1-only fade causes outline/shadow ghosting (must use Merge.Blend)")
                 if "DropShadow {" in txt or "ofx." in txt:
@@ -1165,15 +1221,15 @@ def validate_resolve_drfx_bytes(raw_bytes: bytes) -> dict[str, Any]:
         "valid": len(errors) == 0,
         "templates_count": len(templates_checked),
         "animated_templates_count": animated_count,
+        "trapezoid_hold_verified": trapezoid_verified,
         "thumbnails_matched": thumbnails_matched,
-        "all_animcurves_bidirectional": (len(templates_checked) > 0 and animated_count == len(templates_checked)),
+        "all_animcurves_bidirectional": (len(templates_checked) > 0 and animated_count == len(templates_checked) and trapezoid_verified == len(templates_checked)),
         "all_keyframed_bezier": (len(templates_checked) > 0 and animated_count == len(templates_checked)),
         "zero_outline_ghosting": len(errors) == 0,
         "templates": templates_checked,
         "native_textplus_only": len(errors) == 0,
         "errors": errors,
     }
-
 
 def _drfx_template_specs(pack_variant: str, font_family: str) -> list[dict[str, Any]]:
     cjk_font = font_family if font_family and font_family != "Arial" else "Noto Sans TC"
@@ -1261,7 +1317,7 @@ def build_resolve_drfx_bundle(
     validation = validate_resolve_drfx_bytes(raw)
     if not validation["valid"]:
         raise RuntimeError(f"Generated .drfx failed Fusion AST validation: {validation['errors']}")
-    suffix = "v4.3" if pack_variant == "core_10" else pack_variant
+    suffix = "v4.4" if pack_variant == "core_10" else pack_variant
     meta = {
         "filename": f"{safe_pack}_Titles_{suffix}.drfx",
         "pack_name": safe_pack,
