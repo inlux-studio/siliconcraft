@@ -29,6 +29,8 @@ from .local_karaoke import (
     ALLOWED_KARAOKE_THEMES,
     build_local_whisper_commands,
     build_offline_karaoke_pack,
+    build_resolve_drfx_bundle,
+    render_karaoke_alpha_video,
     write_karaoke_pack_files,
 )
 from .local_qc import probe_media_file
@@ -177,7 +179,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_kar.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"], help="Canvas aspect ratio (9:16 Shorts safe-zone or 16:9 landscape)")
     p_kar.add_argument("--remove-fillers", action="store_true", help="Scrub verbal fillers (um/uh/like/you know/stutters) while preserving true word timestamps")
     p_kar.add_argument("--filler-mode", default="standard", choices=["standard", "aggressive"])
+    p_kar.add_argument("--font", default="", help="Cross-platform caption font (defaults to Arial / Noto Sans TC for CJK)")
+    p_kar.add_argument("--render-alpha", default="", choices=["", "prores", "webm"], help="Directly render transparent ProRes 4444 (.mov) or VP9 Alpha (.webm) caption overlay via local FFmpeg")
+    p_kar.add_argument("--ffmpeg", default="", help="Optional path to local ffmpeg executable")
     p_kar.add_argument("--out-dir", default="./siliconcraft_karaoke")
+
+    p_drfx = sub.add_parser("drfx", help="Generate double-click DaVinci Resolve .drfx Title Pack (4 Fusion Text+ templates, 100% offline)")
+    p_drfx.add_argument("--pack-name", default="INLUX_SiliconCraft", help="Category folder name inside Resolve Effects > Titles")
+    p_drfx.add_argument("--font", default="Arial", help="Cross-platform default font")
+    p_drfx.add_argument("--out", default="./INLUX_SiliconCraft_Titles_v4.0.drfx", help="Destination .drfx path")
 
     p_wcmd = sub.add_parser("whisper-cmd", help="Generate 1-click $0 local mlx-whisper / WhisperX / faster-whisper / whisper.cpp commands")
     p_wcmd.add_argument("media", nargs="?", default="interview_raw.mp4", help="Local media path to transcribe")
@@ -224,6 +234,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_srt.add_argument("--karaoke", action="store_true", help="Emit Word-Level Karaoke .ass + Resolve per-word highlight .fcpxml 1.10 (beats Submagic)")
     p_srt.add_argument("--karaoke-theme", default=None, choices=list(ALLOWED_KARAOKE_THEMES), help="Word-level karaoke theme (auto-enables karaoke)")
     p_srt.add_argument("--karaoke-words", type=int, default=None, help="Words per karaoke burst 2-5 (auto-enables karaoke)")
+    p_srt.add_argument("--source-media", default="", help="Real local master video path (e.g. ./footage/interview_raw.mov) for Single-Master-Clip relinking (zero Media Offline)")
+    p_srt.add_argument("--font", default="", help="Cross-platform caption font")
     p_srt.add_argument("--offline", action="store_true", help="Run offline local Word-Level Karaoke engine without network or API key")
     p_srt.add_argument("--preview", action="store_true", help="Free 3-clip preview export (no API key needed)")
 
@@ -286,6 +298,15 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(cmds, indent=2, ensure_ascii=False))
         return 0
 
+    if args.cmd == "drfx":
+        raw_bytes, meta = build_resolve_drfx_bundle(pack_name=args.pack_name, font_family=args.font)
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_bytes(raw_bytes)
+        meta["written_to"] = str(out_p)
+        print(json.dumps(meta, indent=2, ensure_ascii=False))
+        return 0
+
     if args.cmd == "karaoke":
         src_txt = Path(args.source).read_text(encoding="utf-8-sig")
         pack = build_offline_karaoke_pack(
@@ -297,9 +318,26 @@ def main(argv: list[str] | None = None) -> int:
             vertical_safe=(args.aspect == "9:16"),
             remove_fillers=bool(args.remove_fillers),
             filler_mode=args.filler_mode,
+            font_family=args.font,
         )
-        written = write_karaoke_pack_files(pack, Path(args.out_dir), args.project)
+        out_dir = Path(args.out_dir)
+        written = write_karaoke_pack_files(pack, out_dir, args.project)
         summary = {k: v for k, v in pack.items() if k not in ("karaoke_ass", "karaoke_resolve_fcpxml", "karaoke_resolve_text_plus_setting", "karaoke_timing_json")}
+        if args.render_alpha:
+            w_px, h_px = (1080, 1920) if args.aspect == "9:16" else (1920, 1080)
+            ext = "webm" if args.render_alpha == "webm" else "mov"
+            alpha_p = out_dir / f"{args.project}_karaoke_alpha.{ext}"
+            summary["alpha_render"] = render_karaoke_alpha_video(
+                Path(written["karaoke_ass"]),
+                alpha_p,
+                width=w_px,
+                height=h_px,
+                fps=args.fps,
+                duration_sec=float(pack.get("total_duration_sec") or 10.0),
+                fmt=args.render_alpha,
+                ffmpeg_bin=args.ffmpeg,
+            )
+            written["alpha_overlay"] = str(alpha_p)
         summary["written_files"] = written
         print(json.dumps(summary, indent=2, ensure_ascii=False))
         return 0
@@ -429,6 +467,8 @@ def main(argv: list[str] | None = None) -> int:
             karaoke_captions=karaoke_on,
             karaoke_theme=k_theme,
             karaoke_words_per_chunk=k_words,
+            source_media_path=(args.source_media or None),
+            font_family=args.font,
             preview_only=bool(args.preview),
         )
         if st == 200 and "otio_timeline" in res:

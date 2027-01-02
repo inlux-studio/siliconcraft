@@ -16,6 +16,7 @@ from .local_karaoke import (
     ALLOWED_KARAOKE_THEMES,
     build_local_whisper_commands,
     build_offline_karaoke_pack,
+    build_resolve_drfx_bundle,
     write_karaoke_pack_files,
 )
 from .local_qc import probe_media_file
@@ -63,6 +64,19 @@ STDIO_TOOLS: list[dict[str, Any]] = [
                 "filler_mode": {"type": "string", "enum": ["standard", "aggressive"], "default": "standard"},
             },
             "required": ["source_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "build_resolve_drfx_title_pack",
+        "description": "100% offline DaVinci Resolve `.drfx` Title Pack generator. Writes a double-click installable `.drfx` archive containing 4 editable Fusion Text+ templates (9:16 Hormozi Pop, 16:9 Minimal Cinema, Podcast Speaker Pill, 4K Broadcast Lower Third) for FREE DaVinci Resolve & Studio.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "out_path": {"type": "string", "default": "./INLUX_SiliconCraft_Titles_v4.0.drfx"},
+                "pack_name": {"type": "string", "default": "INLUX_SiliconCraft"},
+                "font_family": {"type": "string", "default": "Arial"},
+            },
             "additionalProperties": False,
         },
     },
@@ -173,6 +187,16 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
                 run_blackdetect=bool(args.get("run_blackdetect", True)),
                 container_only=bool(args.get("container_only", False)),
             )
+        if name == "build_resolve_drfx_title_pack":
+            raw_b, meta = build_resolve_drfx_bundle(
+                pack_name=str(args.get("pack_name") or "INLUX_SiliconCraft"),
+                font_family=str(args.get("font_family") or "Arial"),
+            )
+            out_p = Path(str(args.get("out_path") or f"./{meta['filename']}"))
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_bytes(raw_b)
+            meta["written_to"] = str(out_p)
+            return False, meta
         if name == "generate_local_whisper_command":
             return False, build_local_whisper_commands(
                 str(args.get("input_file") or "interview_raw.mp4"),

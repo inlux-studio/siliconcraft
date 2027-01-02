@@ -11,10 +11,15 @@ Copyright (c) 2027 INLUX Studio. All rights reserved.
 """
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 import math
 import re
 import shlex
+import shutil
+import subprocess
+import zipfile
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -639,16 +644,45 @@ def parse_source_segments_offline(
     }
 
 
+def _detect_cjk_segments_offline(segments: list[dict[str, Any]]) -> bool:
+    for seg in segments:
+        if re.search(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", str(seg.get("dialogue") or "")):
+            return True
+        for nw in (seg.get("native_words") or []):
+            if re.search(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", str(nw.get("word") or "")):
+                return True
+    return False
+
+
 def build_resolve_text_plus_setting(
     *,
     style_name: str = "SiliconCraft_Karaoke_TextPlus",
     width: int = 1080,
     height: int = 1920,
+    font_family: str = "Arial",
+    y_pos: float | None = None,
+    primary_rgb: tuple[float, float, float] = (1.0, 1.0, 1.0),
+    enable_pill_bg: bool = False,
+    horizontal_align: int = 3,
+    default_text: str = "INLUX SiliconCraft Editable Text+ Caption",
 ) -> str:
     safe_name = re.sub(r"[^A-Za-z0-9_]", "_", style_name) or "SiliconCraft_Karaoke_TextPlus"
     is_vert = height > width
-    y_pos = 0.28 if is_vert else 0.14
-    font_size = 0.058 if is_vert else 0.052
+    eff_y = y_pos if y_pos is not None else (0.28 if is_vert else 0.14)
+    eff_x = 0.10 if horizontal_align == 1 else 0.50
+    font_size = 0.056 if is_vert else 0.050
+    r1, g1, b1 = primary_rgb
+    pill_block = (
+        "            Enabled4 = Input { Value = 1, },\n"
+        "            ElementShape4 = Input { Value = 3, },\n"
+        "            Level4 = Input { Value = 1, },\n"
+        "            ExtendHorizontal4 = Input { Value = 0.35, },\n"
+        "            ExtendVertical4 = Input { Value = 0.22, },\n"
+        "            Round4 = Input { Value = 0.45, },\n"
+        "            Red4 = Input { Value = 0.05, }, Green4 = Input { Value = 0.06, }, Blue4 = Input { Value = 0.08, }, Alpha4 = Input { Value = 0.88, },\n"
+        if enable_pill_bg
+        else ""
+    )
     return (
         "{\n"
         "  Tools = ordered() {\n"
@@ -656,7 +690,14 @@ def build_resolve_text_plus_setting(
         "      Inputs = ordered() {\n"
         '        MainInput1 = InstanceInput { SourceOp = "CaptionTextPlus", Source = "StyledText", Name = "Caption Text" },\n'
         '        InputFont = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Font", ControlGroup = 1 },\n'
+        '        InputStyle = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Style", ControlGroup = 1 },\n'
         '        InputSize = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Size", Default = ' + f"{font_size:.3f}" + " },\n"
+        '        InputCenter = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Center", Name = "Safe-Zone Position" },\n'
+        '        InputColorR = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Red1", Name = "Text Color", ControlGroup = 2, Default = ' + f"{r1:.2f}" + " },\n"
+        '        InputColorG = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Green1", ControlGroup = 2, Default = ' + f"{g1:.2f}" + " },\n"
+        '        InputColorB = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Blue1", ControlGroup = 2, Default = ' + f"{b1:.2f}" + " },\n"
+        '        InputOutline = InstanceInput { SourceOp = "CaptionTextPlus", Source = "Thickness2", Name = "Stroke Width", Default = 0.07 },\n'
+        '        InputShadow = InstanceInput { SourceOp = "CaptionShadow", Source = "ShadowStrength", Name = "Drop Shadow", Default = 0.72 },\n'
         "      },\n"
         "      Outputs = {\n"
         '        MainOutput1 = InstanceOutput { SourceOp = "CaptionShadow", Source = "Output" },\n'
@@ -669,17 +710,18 @@ def build_resolve_text_plus_setting(
         f"            Width = Input {{ Value = {int(width)}, }},\n"
         f"            Height = Input {{ Value = {int(height)}, }},\n"
         '            UseFrameFormatSettings = Input { Value = 1, },\n'
-        f"            Center = Input {{ Value = {{ 0.5, {y_pos:.2f} }}, }},\n"
-        '            StyledText = Input { Value = "INLUX SiliconCraft Editable Text+ Caption", },\n'
-        '            Font = Input { Value = "Helvetica Neue", },\n'
+        f"            Center = Input {{ Value = {{ {eff_x:.2f}, {eff_y:.2f} }}, }},\n"
+        f'            StyledText = Input {{ Value = "{default_text}", }},\n'
+        f'            Font = Input {{ Value = "{font_family}", }},\n'
         '            Style = Input { Value = "Bold", },\n'
         f"            Size = Input {{ Value = {font_size:.3f}, }},\n"
-        "            Red1 = Input { Value = 1, }, Green1 = Input { Value = 1, }, Blue1 = Input { Value = 1, },\n"
+        f"            Red1 = Input {{ Value = {r1:.2f}, }}, Green1 = Input {{ Value = {g1:.2f}, }}, Blue1 = Input {{ Value = {b1:.2f}, }},\n"
         "            Enabled2 = Input { Value = 1, },\n"
         "            ElementShape2 = Input { Value = 2, },\n"
-        "            Thickness2 = Input { Value = 0.08, },\n"
-        "            Red2 = Input { Value = 0.04, }, Green2 = Input { Value = 0.05, }, Blue2 = Input { Value = 0.07, }, Alpha2 = Input { Value = 0.92, },\n"
-        "            HorizontalJustificationNew = Input { Value = 3, },\n"
+        "            Thickness2 = Input { Value = 0.07, },\n"
+        "            Red2 = Input { Value = 0.04, }, Green2 = Input { Value = 0.05, }, Blue2 = Input { Value = 0.07, }, Alpha2 = Input { Value = 0.94, },\n"
+        + pill_block
+        + f"            HorizontalJustificationNew = Input {{ Value = {int(horizontal_align)}, }},\n"
         "            VerticalJustificationNew = Input { Value = 3, },\n"
         "          },\n"
         "        },\n"
@@ -698,6 +740,71 @@ def build_resolve_text_plus_setting(
     )
 
 
+def build_resolve_drfx_bundle(
+    *,
+    pack_name: str = "INLUX_SiliconCraft",
+    font_family: str = "Arial",
+) -> tuple[bytes, dict[str, Any]]:
+    """Build a genuine double-click DaVinci Resolve `.drfx` Title Pack (`Edit/Titles/<pack_name>/*.setting`)."""
+    safe_pack = re.sub(r"[^A-Za-z0-9_]", "_", pack_name) or "INLUX_SiliconCraft"
+    templates = [
+        (
+            "01_Hormozi_Pop_9x16.setting",
+            build_resolve_text_plus_setting(
+                style_name="INLUX_Hormozi_Pop_9x16",
+                width=1080, height=1920, font_family=font_family, y_pos=0.28,
+                primary_rgb=(0.98, 0.80, 0.08), enable_pill_bg=False, default_text="ZERO CLOUD FEES",
+            ),
+        ),
+        (
+            "02_Minimal_Cinema_16x9.setting",
+            build_resolve_text_plus_setting(
+                style_name="INLUX_Minimal_Cinema_16x9",
+                width=3840, height=2160, font_family=font_family, y_pos=0.14,
+                primary_rgb=(0.97, 0.98, 0.99), enable_pill_bg=False, default_text="Cinema-Grade Local Post-Production",
+            ),
+        ),
+        (
+            "03_Podcast_Speaker_Pill.setting",
+            build_resolve_text_plus_setting(
+                style_name="INLUX_Podcast_Speaker_Pill",
+                width=1080, height=1920, font_family=font_family, y_pos=0.25,
+                primary_rgb=(1.0, 1.0, 1.0), enable_pill_bg=True, default_text="HOST · KEY INSIGHT",
+            ),
+        ),
+        (
+            "04_Broadcast_LowerThird_4K.setting",
+            build_resolve_text_plus_setting(
+                style_name="INLUX_Broadcast_LowerThird_4K",
+                width=3840, height=2160, font_family=font_family, y_pos=0.13,
+                primary_rgb=(0.96, 0.97, 0.98), enable_pill_bg=True, horizontal_align=1, default_text="ALEX CHEN — LEAD COLORIST",
+            ),
+        ),
+    ]
+    buf = io.BytesIO()
+    entries: list[str] = []
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for fname, content in templates:
+            arcname = f"Edit/Titles/{safe_pack}/{fname}"
+            zi = zipfile.ZipInfo(arcname, date_time=(2027, 1, 2, 0, 0, 0))
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            zf.writestr(zi, content.encode("utf-8"))
+            entries.append(arcname)
+    raw = buf.getvalue()
+    meta = {
+        "filename": f"{safe_pack}_Titles_v4.0.drfx",
+        "pack_name": safe_pack,
+        "font_family": font_family,
+        "templates_count": len(entries),
+        "entries": entries,
+        "size_bytes": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "install_instruction": "Double-click the .drfx file (or drag into DaVinci Resolve Effects > Titles > Show Folder), then restart Resolve.",
+    }
+    return raw, meta
+
+
 def build_offline_karaoke_pack(
     source_text: str,
     *,
@@ -708,8 +815,9 @@ def build_offline_karaoke_pack(
     vertical_safe: bool = True,
     remove_fillers: bool = False,
     filler_mode: str = "standard",
+    font_family: str = "",
 ) -> dict[str, Any]:
-    """Build complete word-level karaoke pack 100% offline (zero network, zero API key)."""
+    """Build complete zero-jitter word-level karaoke pack 100% offline (zero network, zero API key)."""
     segments, filler_meta = parse_source_segments_offline(
         source_text,
         remove_fillers=remove_fillers,
@@ -719,19 +827,34 @@ def build_offline_karaoke_pack(
     spec = _KARAOKE_THEME_SPECS[theme_id]
     chunk_size = max(2, min(5, int(words_per_chunk)))
     play_w, play_h = (1080, 1920) if vertical_safe else (1920, 1080)
-    margin_v = 380 if vertical_safe else 96
-    font_size = 76 if vertical_safe else 64
-    outline_px = 6 if vertical_safe else 4
+    has_cjk = _detect_cjk_segments_offline(segments)
+    eff_font = (font_family or "").strip() or ("Noto Sans TC" if has_cjk else "Arial")
+    margin_l = 88 if vertical_safe else 120
+    margin_r = 128 if vertical_safe else 120
+    margin_v = 450 if vertical_safe else 100
+    safe_pos_y = -36 if vertical_safe else -34
+    font_size = 66 if vertical_safe else 56
+    max_burst_chars = (18 if spec["uppercase"] else 22) if vertical_safe else 34
+    outline_px = 5 if vertical_safe else 4
     shadow_px = 3 if vertical_safe else 2
-    pop_scale = int(spec["pop_scale"])
+    pop_scale = min(107, max(104, int(spec["pop_scale"]) - 6))
 
     word_events: list[dict[str, Any]] = []
     ass_lines: list[str] = []
     fcpxml_beats: list[dict[str, Any]] = []
+    speakers_seen: list[str] = []
     chunk_counter = 0
     native_word_count = 0
     estimated_word_count = 0
     last_emitted_end = 0.0
+
+    def _spk_style(spk: str) -> str:
+        s = (spk or "").strip()
+        if not s:
+            return "KaraokeMain"
+        if s not in speakers_seen:
+            speakers_seen.append(s)
+        return "KaraokeMain" if speakers_seen.index(s) % 2 == 0 else "KaraokeSpk2"
 
     for seg in segments:
         txt = str(seg.get("dialogue") or "").strip()
@@ -740,23 +863,32 @@ def build_offline_karaoke_pack(
         seg_dur = max(0.25, float(seg["duration_sec"]))
         seg_end = seg_start + seg_dur
         sid = str(seg.get("shot_id") or "S01")
+        seg_spk = str(seg.get("speaker") or "")
 
         if native_words:
             orig_seg_start = float(seg.get("source_start_sec", native_words[0].get("start", 0.0)))
             time_shift = seg_start - orig_seg_start
             nw_chunks: list[list[dict[str, Any]]] = []
             cur_nw: list[dict[str, Any]] = []
+            cur_chars = 0
             for nw in native_words:
                 w_txt = str(nw.get("word") or "").strip()
                 if not w_txt:
                     continue
+                if cur_nw and (cur_chars + 1 + len(w_txt) > max_burst_chars):
+                    nw_chunks.append(cur_nw)
+                    cur_nw = []
+                    cur_chars = 0
                 cur_nw.append(nw)
+                cur_chars += (1 if cur_chars else 0) + len(w_txt)
                 ends_clause = bool(re.search(r"[\.\!\?,;:\u3002\uff01\uff1f\uff0c]$", w_txt))
                 if len(cur_nw) >= chunk_size or (ends_clause and len(cur_nw) >= 2):
                     nw_chunks.append(cur_nw)
                     cur_nw = []
+                    cur_chars = 0
             if cur_nw:
-                if len(cur_nw) == 1 and nw_chunks and len(nw_chunks[-1]) < chunk_size + 1:
+                prev_len = sum(len(str(x.get("word") or "")) + 1 for x in nw_chunks[-1]) if nw_chunks else 999
+                if len(cur_nw) == 1 and nw_chunks and len(nw_chunks[-1]) < chunk_size and (prev_len + len(str(cur_nw[0].get("word") or "")) <= max_burst_chars):
                     nw_chunks[-1].extend(cur_nw)
                 else:
                     nw_chunks.append(cur_nw)
@@ -764,6 +896,7 @@ def build_offline_karaoke_pack(
             for ch_nw in nw_chunks:
                 chunk_counter += 1
                 ch_words: list[dict[str, Any]] = []
+                ch_spk = seg_spk
                 for idx_in_ch, nw in enumerate(ch_nw):
                     raw_w = str(nw["word"]).strip()
                     w_st = max(seg_start, last_emitted_end, float(nw["start"]) + time_shift)
@@ -772,6 +905,9 @@ def build_offline_karaoke_pack(
                         w_en = max(w_st + 0.06, seg_end)
                     last_emitted_end = w_en
                     disp_w = raw_w.upper() if spec["uppercase"] else raw_w
+                    w_spk = str(nw.get("speaker") or seg_spk or "")
+                    if w_spk and not ch_spk:
+                        ch_spk = w_spk
                     ev: dict[str, Any] = {
                         "word": disp_w, "raw_word": raw_w,
                         "start_sec": round(w_st, 3), "end_sec": round(w_en, 3),
@@ -781,23 +917,24 @@ def build_offline_karaoke_pack(
                         "is_emphasis": bool(_METRIC_NUMBER_RE.search(raw_w) or _HIGHLIGHT_TRIGGER_RE.search(raw_w)),
                         "highlight_hex": spec["hex_active"],
                     }
-                    if nw.get("speaker"):
-                        ev["speaker"] = nw["speaker"]
+                    if w_spk:
+                        ev["speaker"] = w_spk
                     ch_words.append(ev)
                     native_word_count += 1
                 word_events.extend(ch_words)
+                st_name = _spk_style(ch_spk)
                 for active_i, wt_obj in enumerate(ch_words):
                     parts = [
-                        f"{{\\c{spec['ass_active']}&\\fscx{pop_scale}\\fscy{pop_scale}\\b1}}{_ass_esc(other['word'])}{{\\r}}"
+                        f"{{\\c{spec['ass_active']}&\\b1\\t(0,70,\\fscx{pop_scale}\\fscy{pop_scale})\\t(70,160,\\fscx100\\fscy100)}}{_ass_esc(other['word'])}{{\\r}}"
                         if j == active_i else _ass_esc(other["word"])
                         for j, other in enumerate(ch_words)
                     ]
                     ass_lines.append(
                         f"Dialogue: 0,{_sec_to_ass_tc(wt_obj['start_sec'])},{_sec_to_ass_tc(wt_obj['end_sec'])},"
-                        f"KaraokeMain,,0,0,0,,{' '.join(parts)}"
+                        f"{st_name},,0,0,0,,{' '.join(parts)}"
                     )
                     fcpxml_beats.append({
-                        "chunk_index": chunk_counter, "shot_id": sid, "active_index": active_i,
+                        "chunk_index": chunk_counter, "shot_id": sid, "speaker": ch_spk, "active_index": active_i,
                         "words": [x["word"] for x in ch_words], "start_sec": wt_obj["start_sec"], "end_sec": wt_obj["end_sec"],
                     })
             continue
@@ -808,14 +945,22 @@ def build_offline_karaoke_pack(
 
         chunks: list[list[str]] = []
         cur: list[str] = []
+        cur_c = 0
         for w in raw_words:
+            if cur and (cur_c + 1 + len(w) > max_burst_chars):
+                chunks.append(cur)
+                cur = []
+                cur_c = 0
             cur.append(w)
+            cur_c += (1 if cur_c else 0) + len(w)
             ends_clause = bool(re.search(r"[\.\!\?,;:\u3002\uff01\uff1f\uff0c]$", w))
             if len(cur) >= chunk_size or (ends_clause and len(cur) >= 2):
                 chunks.append(cur)
                 cur = []
+                cur_c = 0
         if cur:
-            if len(cur) == 1 and chunks and len(chunks[-1]) < chunk_size + 1:
+            prev_len = sum(len(x) + 1 for x in chunks[-1]) if chunks else 999
+            if len(cur) == 1 and chunks and len(chunks[-1]) < chunk_size and (prev_len + len(cur[0]) <= max_burst_chars):
                 chunks[-1].extend(cur)
             else:
                 chunks.append(cur)
@@ -830,6 +975,7 @@ def build_offline_karaoke_pack(
 
         cursor = max(seg_start, last_emitted_end)
         w_ptr = 0
+        st_name = _spk_style(seg_spk)
         for ch in chunks:
             chunk_counter += 1
             ch_words = []
@@ -861,15 +1007,15 @@ def build_offline_karaoke_pack(
                 for j, other in enumerate(ch_words):
                     esc_w = _ass_esc(other["word"])
                     if j == active_i:
-                        parts.append(f"{{\\c{spec['ass_active']}&\\fscx{pop_scale}\\fscy{pop_scale}\\b1}}{esc_w}{{\\r}}")
+                        parts.append(f"{{\\c{spec['ass_active']}&\\b1\\t(0,70,\\fscx{pop_scale}\\fscy{pop_scale})\\t(70,160,\\fscx100\\fscy100)}}{esc_w}{{\\r}}")
                     else:
                         parts.append(esc_w)
                 ass_lines.append(
                     f"Dialogue: 0,{_sec_to_ass_tc(wt_obj['start_sec'])},{_sec_to_ass_tc(wt_obj['end_sec'])},"
-                    f"KaraokeMain,,0,0,0,,{' '.join(parts)}"
+                    f"{st_name},,0,0,0,,{' '.join(parts)}"
                 )
                 fcpxml_beats.append({
-                    "chunk_index": chunk_counter, "shot_id": sid, "active_index": active_i,
+                    "chunk_index": chunk_counter, "shot_id": sid, "speaker": seg_spk, "active_index": active_i,
                     "words": [x["word"] for x in ch_words], "start_sec": wt_obj["start_sec"], "end_sec": wt_obj["end_sec"],
                 })
 
@@ -881,18 +1027,20 @@ def build_offline_karaoke_pack(
 
     ass_header = (
         "[Script Info]\n"
-        f"; Generated by INLUX Studio — SiliconCraft CLI v2.4.0 Offline Word-Level Karaoke Engine ({spec['label']} | {timing_source})\n"
+        f"; Generated by INLUX Studio — SiliconCraft CLI v2.5.0 Zero-Jitter Karaoke Engine ({spec['label']} | {timing_source})\n"
         "ScriptType: v4.00+\n"
         f"PlayResX: {play_w}\n"
         f"PlayResY: {play_h}\n"
-        "WrapStyle: 2\n"
+        "WrapStyle: 0\n"
         "ScaledBorderAndShadow: yes\n\n"
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: KaraokeMain,Helvetica Neue,{font_size},{spec['ass_primary']},{spec['ass_active']},"
-        f"{spec['ass_outline']},{spec['ass_back']},-1,0,0,0,100,100,0,0,1,{outline_px},{shadow_px},2,72,72,{margin_v},1\n\n"
+        f"Style: KaraokeMain,{eff_font},{font_size},{spec['ass_primary']},{spec['ass_active']},"
+        f"{spec['ass_outline']},{spec['ass_back']},-1,0,0,0,100,100,0,0,1,{outline_px},{shadow_px},2,{margin_l},{margin_r},{margin_v},1\n"
+        f"Style: KaraokeSpk2,{eff_font},{font_size},&H00FEF2E0,{spec['ass_active']},"
+        f"{spec['ass_outline']},{spec['ass_back']},-1,0,0,0,100,100,0,0,1,{outline_px},{shadow_px},2,{margin_l},{margin_r},{margin_v},1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
@@ -901,8 +1049,8 @@ def build_offline_karaoke_pack(
     _, frame_dur = _fcpxml_rational(1, fps)
     total_sec = max(0.5, max((w["end_sec"] for w in word_events), default=0.5))
     total_dur_s, _ = _fcpxml_rational(max(1, int(round(total_sec * fps))), fps)
-    title_font_sz = "72" if vertical_safe else "58"
-    title_active_sz = "78" if vertical_safe else "62"
+    title_font_sz = "72" if vertical_safe else "56"
+    title_active_sz = title_font_sz
 
     title_nodes: list[str] = []
     for idx_b, beat in enumerate(fcpxml_beats, start=1):
@@ -911,20 +1059,22 @@ def build_offline_karaoke_pack(
         off_s, _ = _fcpxml_rational(st_f, fps)
         dur_s, _ = _fcpxml_rational(max(1, en_f - st_f), fps)
         base_id, act_id = f"kb_{idx_b}", f"ka_{idx_b}"
+        base_col = "0.88 0.95 1 1" if (beat.get("speaker") and beat["speaker"] in speakers_seen and speakers_seen.index(beat["speaker"]) % 2 == 1) else "1 1 1 1"
         spans = [
             f'                <text-style ref="{act_id if wi == beat["active_index"] else base_id}">{_xml_esc(wtxt + (" " if wi < len(beat["words"]) - 1 else ""))}</text-style>'
             for wi, wtxt in enumerate(beat["words"])
         ]
         title_nodes.append(
             f'            <title ref="r_title" lane="1" offset="{off_s}" name="Karaoke_{beat["shot_id"]}_{idx_b:03d}" duration="{dur_s}" start="0s">\n'
+            f'              <adjust-transform position="0 {safe_pos_y}" scale="1 1"/>\n'
             "              <text>\n"
             + "\n".join(spans)
             + "\n              </text>\n"
             f'              <text-style-def id="{base_id}">\n'
-            f'                <text-style font="Helvetica Neue" fontSize="{title_font_sz}" fontFace="Bold" fontColor="1 1 1 1" strokeColor="0 0 0 1" strokeWidth="3" shadowColor="0 0 0 0.9" shadowOffset="2 -2" alignment="center"/>\n'
+            f'                <text-style font="{_xml_esc(eff_font)}" fontSize="{title_font_sz}" fontFace="Bold" fontColor="{base_col}" strokeColor="0 0 0 1" strokeWidth="3" shadowColor="0 0 0 0.9" shadowOffset="2 -2" alignment="center"/>\n'
             "              </text-style-def>\n"
             f'              <text-style-def id="{act_id}">\n'
-            f'                <text-style font="Helvetica Neue" fontSize="{title_active_sz}" fontFace="Bold" fontColor="{spec["fcpxml_active_rgb"]}" strokeColor="0 0 0 1" strokeWidth="4" shadowColor="0 0 0 0.95" shadowOffset="3 -3" alignment="center"/>\n'
+            f'                <text-style font="{_xml_esc(eff_font)}" fontSize="{title_active_sz}" fontFace="Bold" fontColor="{spec["fcpxml_active_rgb"]}" strokeColor="0 0 0 1" strokeWidth="3" shadowColor="0 0 0 0.95" shadowOffset="2 -2" alignment="center"/>\n'
             "              </text-style-def>\n"
             "            </title>"
         )
@@ -955,6 +1105,7 @@ def build_offline_karaoke_pack(
 
     safe_proj = re.sub(r"[^A-Za-z0-9_-]", "_", project_name) or "SiliconCraft"
     ass_fname = f"{safe_proj}_karaoke.ass"
+    dur_ff = f"{total_sec + 0.25:.2f}"
     ffmpeg_burn_cmd = (
         f"ffmpeg -nostdin -y -i ./masters/{safe_proj}_shorts_9x16.mp4 "
         f'-vf "ass={ass_fname}" '
@@ -962,21 +1113,38 @@ def build_offline_karaoke_pack(
         "-color_primaries bt709 -color_trc bt709 -colorspace bt709 "
         f"-c:a copy -movflags +faststart ./masters/{safe_proj}_shorts_9x16_karaoke.mp4"
     )
+    ffmpeg_alpha_prores_cmd = (
+        f'ffmpeg -nostdin -y -f lavfi -i "color=c=black@0.0:s={play_w}x{play_h}:r={fps:g}:d={dur_ff},format=rgba" '
+        f'-vf "ass={ass_fname}:alpha=1,format=yuva444p10le" '
+        "-c:v prores_ks -profile:v 4444 -vendor apl0 -bits_per_mb 8000 -pix_fmt yuva444p10le -alpha_bits 16 "
+        f"./masters/{safe_proj}_karaoke_alpha_prores4444.mov"
+    )
+    ffmpeg_alpha_webm_cmd = (
+        f'ffmpeg -nostdin -y -f lavfi -i "color=c=black@0.0:s={play_w}x{play_h}:r={fps:g}:d={dur_ff},format=rgba" '
+        f'-vf "ass={ass_fname}:alpha=1,format=yuva420p" '
+        "-c:v libvpx-vp9 -pix_fmt yuva420p -b:v 2M -auto-alt-ref 0 -metadata:s:v:0 alpha_mode=1 "
+        f"./masters/{safe_proj}_karaoke_alpha.webm"
+    )
 
     timing_json = {
-        "schema": "inlux.siliconcraft.karaoke_word_timing.v1",
+        "schema": "inlux.siliconcraft.karaoke_word_timing.v2",
         "project_name": project_name,
         "mode": "offline_local_stdlib",
         "theme": theme_id,
         "theme_label": spec["label"],
         "highlight_hex": spec["hex_active"],
+        "font_family": eff_font,
+        "zero_jitter_constant_font_size": True,
+        "fcpxml_safe_position_y": safe_pos_y,
         "timing_source": timing_source,
         "native_word_count": native_word_count,
         "estimated_word_count": estimated_word_count,
+        "speakers_detected": speakers_seen,
         "canvas": {"width": play_w, "height": play_h, "vertical_safe": vertical_safe, "margin_v_px": margin_v},
         "words_per_chunk": chunk_size,
         "total_chunks": chunk_counter,
         "total_words": len(word_events),
+        "total_duration_sec": round(total_sec, 3),
         "words": word_events,
     }
 
@@ -986,9 +1154,13 @@ def build_offline_karaoke_pack(
         "theme": theme_id,
         "theme_label": spec["label"],
         "highlight_hex": spec["hex_active"],
+        "font_family": eff_font,
+        "zero_jitter_constant_font_size": True,
+        "fcpxml_safe_position_y": safe_pos_y,
         "timing_source": timing_source,
         "native_word_count": native_word_count,
         "estimated_word_count": estimated_word_count,
+        "speakers_detected": speakers_seen,
         "word_bridge_report": filler_meta.get("word_bridge_report"),
         "words_per_chunk": chunk_size,
         "canvas_resolution": f"{play_w}x{play_h}",
@@ -996,6 +1168,8 @@ def build_offline_karaoke_pack(
         "total_segments": len(segments),
         "total_chunks": chunk_counter,
         "total_words": len(word_events),
+        "total_duration_sec": round(total_sec, 3),
+        "fps": fps,
         "filler_scrub": {k: v for k, v in filler_meta.items() if k != "word_bridge_report"},
         "karaoke_ass": karaoke_ass,
         "karaoke_resolve_fcpxml": karaoke_fcpxml,
@@ -1003,9 +1177,62 @@ def build_offline_karaoke_pack(
             style_name=f"{project_name}_Karaoke_{theme_id}",
             width=play_w,
             height=play_h,
+            font_family=eff_font,
         ),
         "karaoke_timing_json": timing_json,
         "ffmpeg_burn_karaoke_cmd": ffmpeg_burn_cmd,
+        "ffmpeg_alpha_prores_cmd": ffmpeg_alpha_prores_cmd,
+        "ffmpeg_alpha_webm_cmd": ffmpeg_alpha_webm_cmd,
+    }
+
+
+def render_karaoke_alpha_video(
+    ass_path: Path,
+    out_path: Path,
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    fps: float = 24.0,
+    duration_sec: float = 10.0,
+    fmt: str = "prores",
+    ffmpeg_bin: str = "",
+) -> dict[str, Any]:
+    """Render a genuine transparent Alpha caption overlay (ProRes 4444 .mov or VP9 Alpha .webm) via local FFmpeg."""
+    ff = ffmpeg_bin or shutil.which("ffmpeg") or ""
+    if not ff:
+        raise FileNotFoundError("ffmpeg executable not found on PATH; pass --ffmpeg /path/to/ffmpeg.")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    ass_esc = str(ass_path.resolve()).replace("\\", "/").replace(":", r"\:")
+    dur_s = f"{max(0.5, float(duration_sec) + 0.25):.2f}"
+    if fmt == "webm":
+        cmd = [
+            ff, "-nostdin", "-y",
+            "-f", "lavfi", "-i", f"color=c=black@0.0:s={width}x{height}:r={fps:g}:d={dur_s},format=rgba",
+            "-vf", f"ass='{ass_esc}':alpha=1,format=yuva420p",
+            "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "2M", "-auto-alt-ref", "0",
+            "-metadata:s:v:0", "alpha_mode=1",
+            str(out_path),
+        ]
+    else:
+        cmd = [
+            ff, "-nostdin", "-y",
+            "-f", "lavfi", "-i", f"color=c=black@0.0:s={width}x{height}:r={fps:g}:d={dur_s},format=rgba",
+            "-vf", f"ass='{ass_esc}':alpha=1,format=yuva444p10le",
+            "-c:v", "prores_ks", "-profile:v", "4444", "-vendor", "apl0",
+            "-bits_per_mb", "8000", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16",
+            str(out_path),
+        ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    if proc.returncode != 0 or not out_path.is_file():
+        raise RuntimeError(f"FFmpeg alpha render failed (rc={proc.returncode}): {proc.stderr[-400:]}")
+    return {
+        "rendered": True,
+        "format": fmt,
+        "output_path": str(out_path),
+        "size_bytes": out_path.stat().st_size,
+        "resolution": f"{width}x{height}",
+        "fps": fps,
+        "duration_sec": float(dur_s),
     }
 
 
