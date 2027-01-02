@@ -10,7 +10,7 @@ metadata:
   dependencies: pure-python-stdlib (optional ffmpeg/ffprobe for loudness & blackdetect; MP4/MOV container QC works 100% without ffprobe)
 ---
 
-# SiliconCraft Video Pipeline Compiler & QC Skill (v2.6)
+# SiliconCraft Video Pipeline Compiler & QC Skill (v5.0)
 
 Zero external dependencies. Audited pure Python stdlib. Never uploads user video files — all ISO-BMFF MP4/MOV container probing, Word-Level Karaoke generation, and FFmpeg rendering execute 100% locally.
 

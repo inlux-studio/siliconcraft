@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .local_auto_edit import detect_media_silences, run_auto_edit_pipeline
 from .local_comfy_ui import convert_comfy_api_to_ui_canvas
 from .local_doctor import run_doctor
 from .local_karaoke import (
@@ -76,7 +77,7 @@ STDIO_TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "out_path": {"type": "string", "default": "./INLUX_SiliconCraft_Titles_v4.6.drfx"},
+                "out_path": {"type": "string", "default": "./INLUX_SiliconCraft_Titles_v5.0.drfx"},
                 "pack_name": {"type": "string", "default": "INLUX_SiliconCraft"},
                 "font_family": {"type": "string", "default": "Arial"},
             },
@@ -113,6 +114,38 @@ STDIO_TOOLS: list[dict[str, Any]] = [
                 "duration_sec": {"type": "number", "default": 10.0},
             },
             "required": ["ass_path", "out_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "detect_media_silence_cuts",
+        "description": "100% offline O(1)-RAM FFmpeg silencedetect over multi-GB local ProRes/MP4/MOV files. Emits speech segments, dead-air seconds saved, DaVinci Resolve Single-Master .fcpxml 1.10, and .otio.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string"},
+                "out_dir": {"type": "string", "default": "./siliconcraft_silence_cut"},
+                "noise_db": {"type": "number", "default": -32.0},
+                "min_silence_sec": {"type": "number", "default": 0.45},
+            },
+            "required": ["file_path"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "auto_edit_media_offline",
+        "description": "1-call 100% offline agency production pipeline: Local Broadcast QC + FFmpeg Silence Cut + Local Whisper/SRT + DaVinci Resolve .fcpxml/.otio/.drfx + Zero-libass CJK+Latin 1.14x Burned MP4 / ProRes 4444 Alpha.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string"},
+                "out_dir": {"type": "string", "default": "./siliconcraft_auto_edit"},
+                "srt_path": {"type": "string", "default": ""},
+                "aspect": {"type": "string", "enum": ["9:16", "16:9"], "default": "9:16"},
+                "render_burn": {"type": "boolean", "default": True},
+                "render_alpha": {"type": "string", "enum": ["", "prores", "webm"], "default": ""},
+            },
+            "required": ["file_path"],
             "additionalProperties": False,
         },
     },
@@ -241,6 +274,37 @@ def _call_tool(name: str, args: dict[str, Any], client: SiliconCraftClient) -> t
             out_p.parent.mkdir(parents=True, exist_ok=True)
             out_p.write_text(json.dumps(ui_graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             return False, {"ok": True, "written_to": str(out_p), "nodes": len(ui_graph["nodes"]), "links": len(ui_graph["links"])}
+        if name == "detect_media_silence_cuts":
+            res = detect_media_silences(
+                Path(args["file_path"]),
+                noise_db=float(args.get("noise_db", -32.0)),
+                min_silence_sec=float(args.get("min_silence_sec", 0.45)),
+            )
+            out_dir = Path(str(args.get("out_dir") or "./siliconcraft_silence_cut"))
+            out_dir.mkdir(parents=True, exist_ok=True)
+            stem = Path(args["file_path"]).stem
+            fcp_p = out_dir / f"{stem}_SilenceCut.fcpxml"
+            otio_p = out_dir / f"{stem}_SilenceCut.otio"
+            fcp_p.write_text(res["fcpxml_timeline"], encoding="utf-8")
+            otio_p.write_text(json.dumps(res["otio_timeline"], indent=2), encoding="utf-8")
+            return False, {
+                "ok": True,
+                "total_duration_sec": res["total_duration_sec"],
+                "kept_speech_sec": res["kept_speech_sec"],
+                "removed_silence_sec": res["removed_silence_sec"],
+                "time_saved_pct": res["time_saved_pct"],
+                "speech_segments_count": res["speech_segments_count"],
+                "written_files": {"fcpxml": str(fcp_p), "otio": str(otio_p)},
+            }
+        if name == "auto_edit_media_offline":
+            return False, run_auto_edit_pipeline(
+                Path(args["file_path"]),
+                Path(str(args.get("out_dir") or "./siliconcraft_auto_edit")),
+                srt_path=(Path(args["srt_path"]) if args.get("srt_path") else None),
+                aspect=str(args.get("aspect") or "9:16"),
+                render_burn=bool(args.get("render_burn", True)),
+                render_alpha=str(args.get("render_alpha") or ""),
+            )
         if name == "render_offline_karaoke_video":
             mode = str(args.get("mode") or "prores").lower()
             if mode == "burn":

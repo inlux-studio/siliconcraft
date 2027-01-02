@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""INLUX Studio — SiliconCraft v4.6 Zero-Terminal 4-Tab Local Studio.
+"""INLUX Studio — SiliconCraft v5.0 Zero-Terminal 4-Tab Local Studio.
 
 Double-click `Launch_SiliconCraft_Studio.command` (macOS) or `Launch_SiliconCraft_Studio.bat` (Windows),
 or run `siliconcraft studio` / `python3 siliconcraft_studio_gui.py`.
 
 Features:
-  1. Media & Transcript -> Resolve Timeline, 10-Template Trapezoidal AnimCurves .drfx (Mirror=0, 10 PNG thumbs),
-     Cinema-Grade CJK+Latin Active-Word 1.14x Pop-Scale Burned MP4, ProRes 4444 Alpha & VP9 Alpha (alpha_mode=1)
-     — works out-of-the-box on standard Homebrew macOS FFmpeg WITHOUT libass.
+  1. Native Finder/Explorer File Picker + Local mlx-whisper + FFmpeg O(1)-RAM Silence Cutter (`silencedetect`)
+     + 6-Track Single-Master J/L-Cut Resolve `.fcpxml`/`.otio`, 10-Template Trapezoidal AnimCurves `.drfx`
+     (Mirror=0, 10 PNG thumbs), Zero-libass CJK+Latin 1.14x Pop-Scale Burned MP4, ProRes 4444 Alpha & VP9 Alpha.
   2. Local Real-File 10-Bit Broadcast QC (ffprobe + EBU R128 loudness) + SHA-256 HTML Client Cert + 1-Click Auto-Fix.
   3. ComfyUI Zero-CUDA 11-Workflow Auditor (Mac Studio 1,012-node validated) + 25/25 Ungated HF URLs + API->UI Converter.
   4. Monthly Drops & License Sync (downloads & unpacks subscriber-only .drfx + Mac MPS workflow ZIPs via Polar Key).
@@ -67,7 +67,7 @@ try:
     )
     HAS_PRO_CORE = True
 except Exception:
-    SILICONCRAFT_VERSION = "4.6.0"
+    SILICONCRAFT_VERSION = "5.0.0"
     from siliconcraft.local_comfy_ui import convert_comfy_api_to_ui_canvas  # type: ignore
     from siliconcraft.local_karaoke import (  # type: ignore
         build_offline_karaoke_pack,
@@ -104,6 +104,104 @@ def _find_free_port(preferred: int = 8410) -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         return int(s.getsockname()[1])
+
+
+def _pick_local_file_dialog(kind: str = "media") -> dict[str, Any]:
+    """Open a native macOS Finder or Windows Explorer file chooser (zero manual UNIX path typing!)."""
+    sys_name = platform.system()
+    if sys_name == "Darwin":
+        if kind == "transcript":
+            script = 'POSIX path of (choose file with prompt "Select SRT / VTT / MacWhisper JSON" of type {"srt","vtt","json","txt"})'
+        else:
+            script = 'POSIX path of (choose file with prompt "Select Local Video / Audio Master" of type {"public.movie","public.audio","mp4","mov","mkv","wav","m4a"})'
+        proc = subprocess.run(["osascript", "-e", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=180)
+        if proc.returncode != 0:
+            return {"ok": False, "cancelled": True, "path": ""}
+        return {"ok": True, "cancelled": False, "path": proc.stdout.strip()}
+    if sys_name == "Windows":
+        filt = "Media Files (*.mp4;*.mov;*.mkv;*.wav;*.m4a)|*.mp4;*.mov;*.mkv;*.wav;*.m4a|All Files (*.*)|*.*"
+        if kind == "transcript":
+            filt = "Transcripts (*.srt;*.vtt;*.json;*.txt)|*.srt;*.vtt;*.json;*.txt|All Files (*.*)|*.*"
+        ps = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+            f"$d.Filter = '{filt}'; "
+            "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }"
+        )
+        proc = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=180)
+        chosen = proc.stdout.strip()
+        return {"ok": bool(chosen), "cancelled": not bool(chosen), "path": chosen}
+    return {"ok": False, "cancelled": False, "error": f"Native file dialog not available on {sys_name}; paste path directly."}
+
+
+def _detect_local_silences(body: dict[str, Any]) -> dict[str, Any]:
+    """Stream FFmpeg silencedetect on any multi-GB local master file with O(1) RAM."""
+    mp = Path(str(body.get("media_path") or "").strip()).expanduser()
+    if not mp.is_file():
+        raise FileNotFoundError(f"Local media file not found: {mp}")
+    ff = _detect_bin("ffmpeg")
+    fp = _detect_bin("ffprobe")
+    if not ff or not fp:
+        raise RuntimeError("FFmpeg / ffprobe not found. Install via Homebrew: brew install ffmpeg")
+    noise_db = float(body.get("noise_db") or -32.0)
+    min_sil = float(body.get("min_silence_sec") or 0.45)
+    pad_sec = float(body.get("pad_sec") or 0.08)
+    proj = re.sub(r"[^A-Za-z0-9_-]+", "_", str(body.get("project_name") or mp.stem)) or "SilenceCut"
+
+    try:
+        from siliconcraft.local_auto_edit import detect_media_silences  # type: ignore
+        return detect_media_silences(
+            mp, noise_db=noise_db, min_silence_sec=min_sil, pad_sec=pad_sec,
+            project_name=proj, ffmpeg_bin=ff, ffprobe_bin=fp,
+        )
+    except Exception:
+        pass
+
+    # Pure self-contained fallback when run standalone outside CLI package
+    probe_raw = subprocess.check_output([fp, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(mp)], text=True)
+    pdata = json.loads(probe_raw)
+    v_s = next((s for s in (pdata.get("streams") or []) if s.get("codec_type") == "video"), {})
+    total_dur = max(0.1, float((pdata.get("format") or {}).get("duration") or v_s.get("duration") or 1.0))
+    cmd = [ff, "-hide_banner", "-nostats", "-i", str(mp), "-vn", "-af", f"silencedetect=noise={noise_db:.1f}dB:d={min_sil:.2f}", "-f", "null", "-"]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=600)
+    silences: list[dict[str, float]] = []
+    cur_s: float | None = None
+    for ln in proc.stderr.splitlines():
+        ms = re.search(r"silence_start:\s*([0-9.]+)", ln)
+        if ms:
+            cur_s = float(ms.group(1))
+            continue
+        me = re.search(r"silence_end:\s*([0-9.]+)", ln)
+        if me:
+            ev = float(me.group(1))
+            sv = cur_s if cur_s is not None else max(0.0, ev - min_sil)
+            if ev > sv:
+                silences.append({"start_sec": round(sv, 3), "end_sec": round(ev, 3), "duration_sec": round(ev - sv, 3)})
+            cur_s = None
+    speech: list[dict[str, float]] = []
+    cur = 0.0
+    for s in silences:
+        se = min(total_dur, s["start_sec"] + pad_sec)
+        if se - cur >= 0.15:
+            speech.append({"start_sec": round(cur, 3), "end_sec": round(se, 3), "duration_sec": round(se - cur, 3)})
+        cur = max(cur, s["end_sec"] - pad_sec)
+    if total_dur - cur >= 0.15:
+        speech.append({"start_sec": round(cur, 3), "end_sec": round(total_dur, 3), "duration_sec": round(total_dur - cur, 3)})
+    if not speech:
+        speech = [{"start_sec": 0.0, "end_sec": round(total_dur, 3), "duration_sec": round(total_dur, 3)}]
+    kept = round(sum(x["duration_sec"] for x in speech), 3)
+    removed = round(max(0.0, total_dur - kept), 3)
+    return {
+        "ok": True,
+        "engine": "ffmpeg_silencedetect_v5",
+        "total_duration_sec": round(total_dur, 3),
+        "kept_speech_sec": kept,
+        "removed_silence_sec": removed,
+        "time_saved_pct": round((removed / total_dur) * 100.0, 1) if total_dur > 0 else 0.0,
+        "silences_count": len(silences),
+        "speech_segments_count": len(speech),
+        "speech_segments": speech,
+    }
 
 
 def _detect_bin(name: str) -> str:
@@ -919,7 +1017,7 @@ def _run_local_broadcast_qc(body: dict[str, Any]) -> dict[str, Any]:
         "<style>body{font-family:Inter,Arial,sans-serif;background:#090A0C;color:#ECEEF2;padding:36px;max-width:860px;margin:auto}"
         "table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:11px 12px;border-bottom:1px solid #232730;text-align:left;font-size:13px}"
         "th{color:#9CA3AF;text-transform:uppercase;font-size:11px}code{background:#14171D;padding:2px 6px;border-radius:4px}</style></head><body>"
-        f"<h1>INLUX SiliconCraft v4.6 — Local Broadcast QC Certificate</h1>"
+        f"<h1>INLUX SiliconCraft v5.0 — Local Broadcast QC Certificate</h1>"
         f"<p><strong>File:</strong> {media_p.name} ({w}x{h}) &nbsp;|&nbsp; <strong>Profile:</strong> {plat_name} &nbsp;|&nbsp; <strong>Verdict:</strong> {verdict} ({score}/100)</p>"
         f"<p><strong>Verified At:</strong> {ts} &nbsp;|&nbsp; <strong>SHA-256 Seal:</strong> <code>{cert_sha}</code></p>"
         f"<table><thead><tr><th>Gate</th><th>Measured</th><th>Standard</th><th>Result</th></tr></thead><tbody>{rows_html}</tbody></table>"
@@ -1087,7 +1185,7 @@ GUI_HTML = r"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>INLUX SiliconCraft v4.6 — Local Studio</title>
+  <title>INLUX SiliconCraft v5.0 — Local Studio</title>
   <style>
     :root {
       --void: #07080A; --base: #090A0C; --surface: #101115; --elev: #17191F;
@@ -1157,19 +1255,21 @@ GUI_HTML = r"""<!DOCTYPE html>
     th { font-family: var(--mono); font-size: 12px; color: var(--muted); }
     .tag-ok { color: #ECEEF2; font-family: var(--mono); font-weight: 600; }
     .tag-fail { color: var(--fail); font-family: var(--mono); font-weight: 600; }
+    .mono { font-family: var(--mono); }
+    .path-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
     .hide { display: none; }
   </style>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">INLUX SILICONCRAFT v4.6</div>
+    <div class="brand">INLUX SILICONCRAFT v5.0</div>
     <nav class="tabs" role="tablist">
       <button type="button" class="tab active" onclick="openTab('nle', this)">1. Timeline &amp; Captions</button>
       <button type="button" class="tab" onclick="openTab('qc', this)">2. Broadcast QC</button>
       <button type="button" class="tab" onclick="openTab('comfy', this)">3. ComfyUI MPS</button>
       <button type="button" class="tab" onclick="openTab('drops', this)">4. Monthly Drops</button>
     </nav>
-    <div id="sys-pill" class="pill">v4.6.0 &middot; 100% OFFLINE</div>
+    <div id="sys-pill" class="pill">v5.0.0 &middot; 100% OFFLINE</div>
   </header>
   <main class="wrap">
 
@@ -1181,10 +1281,14 @@ GUI_HTML = r"""<!DOCTYPE html>
             <h2>Media &amp; Transcript Compiler</h2>
             <span class="card-tag">LOCAL &middot; 0 B UPLOADED</span>
           </div>
-          <p class="sub">Enter a local video path to transcribe with Apple Silicon mlx-whisper, or drop any .srt / MacWhisper .json below.</p>
-          <div class="row">
+          <p class="sub">Pick a local video via Finder/Explorer to run Apple Silicon mlx-whisper or FFmpeg silence cutting, or drop any .srt / MacWhisper .json below.</p>
+          <div class="path-row">
             <div><label>Local Master Clip Path</label><input id="nle-media" placeholder="/Volumes/Footage/interview_master.mp4" /></div>
-            <div><label>Local Whisper Engine</label><button type="button" class="btn btn-full" onclick="runLocalWhisper()">Auto-Transcribe Video Locally</button></div>
+            <button type="button" class="btn" onclick="pickLocalFile('nle-media', 'media')">Browse...</button>
+          </div>
+          <div class="row">
+            <button type="button" class="btn btn-full" onclick="runLocalWhisper()">Auto-Transcribe (mlx-whisper)</button>
+            <button type="button" class="btn btn-full" onclick="runSilenceCut()">Cut Dead Air (FFmpeg)</button>
           </div>
           <div class="dropzone" onclick="document.getElementById('nle-file').click()">
             Drop .srt / .vtt / MacWhisper .json here (or click to browse)
@@ -1192,13 +1296,13 @@ GUI_HTML = r"""<!DOCTYPE html>
           </div>
           <textarea id="nle-src" aria-label="Transcript input"></textarea>
           <div class="row-3">
-            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v46" /></div>
+            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v50" /></div>
             <div><label>Aspect Ratio</label><select id="nle-aspect"><option value="9:16">9:16 Shorts / Reels</option><option value="16:9">16:9 4K Cinema</option></select></div>
             <div><label>Karaoke Theme</label><select id="nle-theme"><option value="hormozi_pop">Hormozi Pop</option><option value="minimal_cinema">Minimal Cinema</option><option value="podcast_pill">Podcast Pill</option><option value="neon_clean">High-Contrast Clean</option></select></div>
           </div>
           <div class="actions">
             <button type="button" class="btn btn-primary" onclick="compileNle()">Compile Timeline &amp; Captions</button>
-            <button type="button" class="btn" onclick="downloadDrfx()">Download v4.6 .drfx (10 Templates)</button>
+            <button type="button" class="btn" onclick="downloadDrfx()">Download v5.0 .drfx (10 Templates)</button>
           </div>
         </div>
 
@@ -1239,7 +1343,10 @@ GUI_HTML = r"""<!DOCTYPE html>
         <div class="card">
           <div class="card-head"><h2>Real-File 10-Bit Broadcast QC</h2><span class="card-tag">FFPROBE + EBU R128</span></div>
           <p class="sub">Inspects actual local .mp4 / .mov streams on disk — checks 10-bit pixel format, hvc1/ProRes tag, BT.709 primaries, CFR vs VFR drift, and EBU R128 loudness.</p>
-          <div><label>Local MP4 / MOV File Path</label><input id="qc-path" placeholder="/Volumes/Renders/client_master.mp4" /></div>
+          <div class="path-row">
+            <div><label>Local MP4 / MOV File Path</label><input id="qc-path" placeholder="/Volumes/Renders/client_master.mp4" /></div>
+            <button type="button" class="btn" onclick="pickLocalFile('qc-path', 'media')">Browse...</button>
+          </div>
           <div><label>Delivery Platform Standard</label>
             <select id="qc-profile">
               <option value="youtube_4k">YouTube 4K / HDR (-14 LUFS)</option>
@@ -1345,7 +1452,29 @@ GUI_HTML = r"""<!DOCTYPE html>
   <script>
     const SAMPLE_SRT = "1\n00:00:00,000 --> 00:00:03,200\n[WS] Local post-production built for Apple Silicon.\n\n2\n00:00:03,200 --> 00:00:06,600\n[MCU] Single master clip relink means zero Media Offline.\n\n3\n00:00:06,600 --> 00:00:10,000\n[CU] Render 12-bit ProRes 4444 Alpha overlays in one click.";
     const SAMPLE_WF = {"1":{"class_type":"CheckpointLoaderSimple","inputs":{"ckpt_name":"ltxv-2b-0.9.8-distilled.safetensors"}},"2":{"class_type":"CLIPTextEncode","inputs":{"text":"Architectural concrete gallery at blue hour, 24fps","clip":["1",1]}},"3":{"class_type":"EmptyLTXVLatentVideo","inputs":{"width":768,"height":512,"length":25,"batch_size":1}}};
-    let lastCompile = null, lastUiJson = null, lastQc = null;
+    let lastCompile = null, lastUiJson = null, lastQc = null, lastSilence = null;
+
+    async function pickLocalFile(inputId, kind) {
+      const resp = await fetch('/api/pick-file', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({kind})});
+      const data = await resp.json();
+      if (data.ok && data.path) {
+        document.getElementById(inputId).value = data.path;
+      }
+    }
+    async function runSilenceCut() {
+      const log = document.getElementById('nle-log');
+      const mp = document.getElementById('nle-media').value.trim();
+      if (!mp) { log.textContent = 'Select or paste a Local Master Clip Path first (click Browse...).'; return; }
+      log.textContent = 'Streaming FFmpeg silencedetect (O(1) RAM) on ' + mp + '...';
+      const resp = await fetch('/api/silence-detect', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({media_path: mp, project_name: document.getElementById('nle-proj').value})});
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) { log.textContent = 'Error: ' + (data.error || JSON.stringify(data)); return; }
+      lastSilence = data;
+      if (data.fcpxml_timeline) {
+        dlText((document.getElementById('nle-proj').value || 'SilenceCut') + '_SilenceCut.fcpxml', data.fcpxml_timeline, 'application/xml');
+      }
+      log.textContent = `SILENCE CUT OK: ${data.speech_segments_count} speech cuts | Removed ${data.removed_silence_sec}s dead air (${data.time_saved_pct}% saved) | Downloaded Single-Master .fcpxml.`;
+    }
 
     function openTab(id, btn) {
       document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
@@ -1439,7 +1568,7 @@ GUI_HTML = r"""<!DOCTYPE html>
       document.getElementById('btn-qc-cert').classList.remove('hide');
       document.getElementById('btn-qc-fix').classList.remove('hide');
       document.getElementById('qc-table').innerHTML = (data.gates || []).map(g =>
-        `<tr><td>${g.gate}</td><td style="font-family:var(--mono)">${g.actual}</td><td style="font-family:var(--mono)">${g.expected}</td><td class="${g.pass ? 'tag-ok' : 'tag-fail'}">${g.pass ? 'PASS' : 'FAIL'}</td></tr>`
+        `<tr><td>${g.gate}</td><td class="mono">${g.actual}</td><td class="mono">${g.expected}</td><td class="${g.pass ? 'tag-ok' : 'tag-fail'}">${g.pass ? 'PASS' : 'FAIL'}</td></tr>`
       ).join('');
       log.textContent = `${data.verdict} (${data.score}/100) | SHA-256: ${data.certificate_sha256}\n\nAuto-Fix Command:\n${data.autofix_cmd}`;
     }
@@ -1483,6 +1612,9 @@ GUI_HTML = r"""<!DOCTYPE html>
       const r = await fetch('/api/doctor');
       const d = await r.json();
       document.getElementById('sys-pill').textContent = `${d.edition} | v${d.version} | 100% OFFLINE`;
+      if (d.system && !d.system.pillow_available) {
+        document.getElementById('dock-engine').textContent = 'Install Pillow (CJK)';
+      }
       document.getElementById('doc-summary').textContent = JSON.stringify(d.system, null, 2);
       document.getElementById('wf-table').innerHTML = (d.workflows || []).map(w =>
         `<tr><td class="mono">${w.id}</td><td>${w.min_ram_gb} GB</td><td>${w.models_count}</td><td class="${w.ui_ready ? 'tag-ok' : 'tag-fail'}">${w.ui_ready ? 'READY (Mac Validated)' : 'API ONLY'}</td></tr>`
@@ -1545,6 +1677,12 @@ class StudioGUIHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": f"Invalid JSON: {exc}"})
             return
         try:
+            if self.path == "/api/pick-file":
+                self._send_json(200, _pick_local_file_dialog(str(body.get("kind") or "media")))
+                return
+            if self.path == "/api/silence-detect":
+                self._send_json(200, _detect_local_silences(body))
+                return
             if self.path == "/api/transcribe":
                 self._send_json(200, _local_transcribe_media(body))
                 return
@@ -1573,7 +1711,7 @@ class StudioGUIHandler(BaseHTTPRequestHandler):
             if self.path == "/api/comfy-ui":
                 wf = body.get("workflow", body)
                 lint_sum = lint_comfy_workflow(wf)["summary"] if (HAS_PRO_CORE and lint_comfy_workflow) else {"note": "Core edition converter"}
-                ui_graph = convert_comfy_api_to_ui_canvas(wf, title="SiliconCraft Converted UI Canvas", note_text="Converted offline by INLUX SiliconCraft Local Studio v4.6.")
+                ui_graph = convert_comfy_api_to_ui_canvas(wf, title="SiliconCraft Converted UI Canvas", note_text="Converted offline by INLUX SiliconCraft Local Studio v5.0.")
                 self._send_json(200, {"ok": True, "lint_summary": lint_sum, "nodes_count": len(ui_graph["nodes"]), "links_count": len(ui_graph["links"]), "ui_canvas_workflow": ui_graph})
                 return
             if self.path == "/api/sync-drop":
@@ -1585,7 +1723,7 @@ class StudioGUIHandler(BaseHTTPRequestHandler):
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="INLUX SiliconCraft v4.6 Zero-Terminal 4-Tab Local Studio")
+    ap = argparse.ArgumentParser(description="INLUX SiliconCraft v5.0 Zero-Terminal 4-Tab Local Studio")
     ap.add_argument("--port", type=int, default=8410, help="Local port on 127.0.0.1 (default: 8410)")
     ap.add_argument("--no-browser", action="store_true", help="Do not auto-open browser (for headless tests)")
     args = ap.parse_args(argv)

@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.sitepulsefoundry.studio/siliconcraft",
   "title": "INLUX Studio — SiliconCraft Video Compiler & QC",
-  "description": "Zero-libass Mac karaoke & ProRes alpha + AnimCurves .drfx + 6-track J/L-Cut .otio + Mac MPS MCP.",
-  "version": "4.6.0",
+  "description": "Offline video auto-edit, FFmpeg silence-cut, zero-libass CJK karaoke, .drfx & Mac MPS MCP.",
+  "version": "5.0.0",
   "websiteUrl": "https://studio.sitepulsefoundry.com/",
   "repository": {
     "url": "https://github.com/inlux-studio/siliconcraft",
@@ -19,7 +19,7 @@
     {
       "registryType": "pypi",
       "identifier": "inlux-siliconcraft",
-      "version": "3.1.0",
+      "version": "3.2.0",
       "transport": {
         "type": "stdio"
       },

@@ -1,4 +1,4 @@
-"""INLUX Studio — SiliconCraft v4.5 Zero-libass Cinema-Grade CJK + Latin RGBA Caption Renderer.
+"""INLUX Studio — SiliconCraft v5.0 Zero-libass Cinema-Grade CJK + Latin RGBA Caption Renderer.
 
 Works out-of-the-box on EVERY macOS Homebrew FFmpeg (even without libass), Windows, and Linux.
 Shared identically across:

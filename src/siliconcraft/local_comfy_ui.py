@@ -1,4 +1,4 @@
-"""Zero-dependency offline ComfyUI API -> Drag-and-Drop LiteGraph UI Canvas converter (v2.6.0)."""
+"""Zero-dependency offline ComfyUI API -> Drag-and-Drop LiteGraph UI Canvas converter (v5.0.0)."""
 from __future__ import annotations
 
 import hashlib

@@ -24,6 +24,11 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .local_auto_edit import (
+    detect_media_silences,
+    run_auto_edit_pipeline,
+    run_local_whisper,
+)
 from .local_comfy_ui import convert_comfy_api_to_ui_canvas
 from .local_doctor import run_doctor
 from .local_karaoke import (
@@ -191,7 +196,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_drfx = sub.add_parser("drfx", help="Generate double-click DaVinci Resolve .drfx Title Pack (10 trapezoidal AnimCurves Mirror=0 templates + 10 PNG thumbs, 100% offline)")
     p_drfx.add_argument("--pack-name", default="INLUX_SiliconCraft", help="Category folder name inside Resolve Effects > Titles")
     p_drfx.add_argument("--font", default="Arial", help="Cross-platform default font")
-    p_drfx.add_argument("--out", default="./INLUX_SiliconCraft_Titles_v4.6.drfx", help="Destination .drfx path")
+    p_drfx.add_argument("--out", default="./INLUX_SiliconCraft_Titles_v5.0.drfx", help="Destination .drfx path")
+
+    p_trb = sub.add_parser("transcribe", help="Run local Apple Silicon mlx-whisper / whisper-cli -> word-level JSON (zero upload)")
+    p_trb.add_argument("media", help="Path to local video/audio file (.mp4/.mov/.wav)")
+    p_trb.add_argument("--model", default="mlx-community/whisper-large-v3-turbo", help="Whisper model ID")
+    p_trb.add_argument("--language", default="", help="Optional ISO language code (e.g. en, zh)")
+    p_trb.add_argument("--out", default="", help="Destination JSON path (default: <media_stem>_words.json)")
+
+    p_sil = sub.add_parser("silence-cut", help="Stream FFmpeg silencedetect on multi-GB ProRes/MP4 -> DaVinci .fcpxml + .otio (O(1) RAM, 100% offline)")
+    p_sil.add_argument("media", help="Path to local video/audio file (.mp4/.mov/.mkv)")
+    p_sil.add_argument("--noise-db", type=float, default=-32.0, help="Silence threshold in dB (default: -32.0)")
+    p_sil.add_argument("--min-silence", type=float, default=0.45, help="Minimum silence span in seconds (default: 0.45)")
+    p_sil.add_argument("--pad", type=float, default=0.08, help="Breath padding around speech in seconds (default: 0.08)")
+    p_sil.add_argument("--project", default="", help="Project name (defaults to media filename stem)")
+    p_sil.add_argument("--ffmpeg", default="")
+    p_sil.add_argument("--ffprobe", default="")
+    p_sil.add_argument("--out-dir", default="./siliconcraft_silence_cut")
+
+    p_ae = sub.add_parser("auto-edit", help="1-command 100% offline pipeline: QC + FFmpeg Silence Cut + Local Whisper/SRT + Resolve .fcpxml/.otio/.drfx + Burned/Alpha")
+    p_ae.add_argument("media", help="Path to local video file (.mp4/.mov)")
+    p_ae.add_argument("--srt", default="", help="Optional .srt/.vtt/Word-JSON transcript (otherwise auto-runs local Whisper or speech-cut fallback)")
+    p_ae.add_argument("--project", default="", help="Project name")
+    p_ae.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"])
+    p_ae.add_argument("--fps", type=int, default=24)
+    p_ae.add_argument("--karaoke-theme", "--theme", dest="karaoke_theme", default="hormozi_pop", choices=list(ALLOWED_KARAOKE_THEMES))
+    p_ae.add_argument("--karaoke-words", "--words", dest="karaoke_words", type=int, default=3)
+    p_ae.add_argument("--noise-db", type=float, default=-32.0)
+    p_ae.add_argument("--min-silence", type=float, default=0.45)
+    p_ae.add_argument("--no-fillers", action="store_true", help="Disable filler word scrubbing")
+    p_ae.add_argument("--no-burn", action="store_true", help="Skip rendering burned-in caption MP4")
+    p_ae.add_argument("--render-alpha", default="", choices=["", "prores", "webm"], help="Also render 12-bit ProRes 4444 (.mov) or VP9 Alpha (.webm)")
+    p_ae.add_argument("--qc-profile", default="youtube_4k", choices=["youtube_4k", "ebu_r128", "atsc_a85", "netflix", "reels_tiktok", "prores_hq"])
+    p_ae.add_argument("--auto-fix-qc", action="store_true", help="Also encode 10-bit hvc1 BT.709 EBU R128 compliant master")
+    p_ae.add_argument("--force-zero-libass", action="store_true")
+    p_ae.add_argument("--ffmpeg", default="")
+    p_ae.add_argument("--ffprobe", default="")
+    p_ae.add_argument("--out-dir", default="./siliconcraft_auto_edit")
 
     p_wcmd = sub.add_parser("whisper-cmd", help="Generate 1-click $0 local mlx-whisper / WhisperX / faster-whisper / whisper.cpp commands")
     p_wcmd.add_argument("media", nargs="?", default="interview_raw.mp4", help="Local media path to transcribe")
@@ -434,6 +475,72 @@ def main(argv: list[str] | None = None) -> int:
             written["burned_mp4"] = str(burn_p)
         summary["written_files"] = written
         print(json.dumps(summary, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.cmd == "transcribe":
+        res = run_local_whisper(Path(args.media), model=args.model, language=args.language)
+        if res.get("ok"):
+            out_p = Path(args.out) if args.out else Path(args.media).with_name(f"{Path(args.media).stem}_words.json")
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(res["transcript_json"], encoding="utf-8")
+            print(json.dumps({"ok": True, "engine": res["engine"], "model": res["model"], "chars": res["chars"], "saved_to": str(out_p)}, indent=2, ensure_ascii=False))
+            return 0
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 1
+
+    if args.cmd == "silence-cut":
+        res = detect_media_silences(
+            Path(args.media),
+            noise_db=args.noise_db,
+            min_silence_sec=args.min_silence,
+            pad_sec=args.pad,
+            project_name=args.project,
+            ffmpeg_bin=args.ffmpeg,
+            ffprobe_bin=args.ffprobe,
+        )
+        out_dir = Path(args.out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        proj = args.project or Path(args.media).stem
+        fcp_p = out_dir / f"{proj}_SilenceCut.fcpxml"
+        otio_p = out_dir / f"{proj}_SilenceCut.otio"
+        fcp_p.write_text(res["fcpxml_timeline"], encoding="utf-8")
+        otio_p.write_text(json.dumps(res["otio_timeline"], indent=2), encoding="utf-8")
+        summary = {
+            "ok": True,
+            "engine": res["engine"],
+            "total_duration_sec": res["total_duration_sec"],
+            "kept_speech_sec": res["kept_speech_sec"],
+            "removed_silence_sec": res["removed_silence_sec"],
+            "time_saved_pct": res["time_saved_pct"],
+            "silences_count": res["silences_count"],
+            "speech_segments_count": res["speech_segments_count"],
+            "written_files": {"fcpxml": str(fcp_p), "otio": str(otio_p)},
+        }
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.cmd == "auto-edit":
+        res = run_auto_edit_pipeline(
+            Path(args.media),
+            Path(args.out_dir),
+            srt_path=(Path(args.srt) if args.srt else None),
+            project_name=args.project,
+            aspect=args.aspect,
+            fps=args.fps,
+            karaoke_theme=args.karaoke_theme,
+            words_per_chunk=args.karaoke_words,
+            noise_db=args.noise_db,
+            min_silence_sec=args.min_silence,
+            remove_fillers=(not args.no_fillers),
+            render_burn=(not args.no_burn),
+            render_alpha=args.render_alpha,
+            qc_profile=args.qc_profile,
+            auto_fix_qc=bool(args.auto_fix_qc),
+            ffmpeg_bin=args.ffmpeg,
+            ffprobe_bin=args.ffprobe,
+            force_zero_libass=bool(args.force_zero_libass),
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0
 
     if args.cmd == "pacing":

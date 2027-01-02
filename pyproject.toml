@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inlux-siliconcraft"
-version = "3.1.0"
-description = "Cinema-Grade CJK+Latin Pop-Scale Zero-libass Mac Studio GUI + 10-Template Trapezoidal AnimCurves .drfx (10 PNG Thumbs) + VP9 alpha_mode=1 & ProRes 4444 Alpha + 10-Bit Broadcast QC + 11 Mac-Validated ComfyUI Canvases"
+version = "3.2.0"
+description = "1-Command Offline Video Auto-Edit (FFmpeg Silence Cut + Local Whisper + Zero-libass CJK+Latin 1.14x Pop Captions + 10-Template .drfx + 10-Bit Broadcast QC + 11 Mac ComfyUI Canvases + 13-Tool MCP)"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "INLUX Studio", email = "support@sitepulsefoundry.com"}]
