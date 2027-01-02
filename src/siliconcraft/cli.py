@@ -191,7 +191,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_drfx = sub.add_parser("drfx", help="Generate double-click DaVinci Resolve .drfx Title Pack (10 trapezoidal AnimCurves Mirror=0 templates + 10 PNG thumbs, 100% offline)")
     p_drfx.add_argument("--pack-name", default="INLUX_SiliconCraft", help="Category folder name inside Resolve Effects > Titles")
     p_drfx.add_argument("--font", default="Arial", help="Cross-platform default font")
-    p_drfx.add_argument("--out", default="./INLUX_SiliconCraft_Titles_v4.5.drfx", help="Destination .drfx path")
+    p_drfx.add_argument("--out", default="./INLUX_SiliconCraft_Titles_v4.6.drfx", help="Destination .drfx path")
 
     p_wcmd = sub.add_parser("whisper-cmd", help="Generate 1-click $0 local mlx-whisper / WhisperX / faster-whisper / whisper.cpp commands")
     p_wcmd.add_argument("media", nargs="?", default="interview_raw.mp4", help="Local media path to transcribe")
@@ -260,7 +260,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_gui.add_argument("--port", type=int, default=8410, help="Local port (default: 8410)")
     p_gui.add_argument("--no-browser", action="store_true", help="Start server without opening browser")
 
-    p_drop = sub.add_parser("sync-drop", help="Fetch latest Monthly Drop & unpack subscriber-only .drfx + Mac MPS workflow ZIP")
+    p_drop = sub.add_parser("sync-drop", help="Fetch Monthly Drop & unpack subscriber-only .drfx + Mac MPS workflow ZIP (uses --api-key or SILICONCRAFT_API_KEY)")
+    p_drop.add_argument("--drop-id", default="", help="Optional specific drop month (e.g. 2027-01 or 2026-12; defaults to latest)")
     p_drop.add_argument("--out", default="", help="Optional output JSON path")
     p_drop.add_argument("--out-dir", default="./monthly_drops", help="Directory to unpack subscriber Drop ZIP (default: ./monthly_drops)")
 
@@ -280,21 +281,25 @@ def main(argv: list[str] | None = None) -> int:
         return gui_main(gui_argv)
     if args.cmd == "sync-drop":
         import io
+        import os
         import urllib.request
         import zipfile
-        base = (args.api_base or "https://studio.sitepulsefoundry.com").rstrip("/")
+        base = (args.api_base or os.environ.get("SILICONCRAFT_API_BASE") or "https://studio.sitepulsefoundry.com").rstrip("/")
+        eff_key = (args.api_key or os.environ.get("SILICONCRAFT_API_KEY") or "").strip()
         hdrs = {"User-Agent": f"INLUX-SiliconCraft-CLI/{__version__}"}
-        if args.api_key:
-            hdrs["Authorization"] = f"Bearer {args.api_key}"
+        if eff_key:
+            hdrs["Authorization"] = f"Bearer {eff_key}"
         req = urllib.request.Request(f"{base}/api/v1/drops/latest", headers=hdrs)
         with urllib.request.urlopen(req, timeout=20) as resp:
             drop_data = json.loads(resp.read().decode("utf-8"))
-        b_url = str(drop_data.get("subscriber_bundle_url") or "")
-        if args.api_key and b_url and drop_data.get("entitlement") == "pro_drop_unlocked":
+        req_drop = str(args.drop_id or "").strip()
+        chosen_drop_id = req_drop or str(drop_data.get("drop_id") or "latest")
+        b_url = f"{base}/api/v1/drops/{req_drop}/bundle.zip" if req_drop else str(drop_data.get("subscriber_bundle_url") or "")
+        if eff_key and b_url and drop_data.get("entitlement") == "pro_drop_unlocked":
             breq = urllib.request.Request(b_url, headers=hdrs)
             with urllib.request.urlopen(breq, timeout=45) as bresp:
                 zbytes = bresp.read()
-            target_dir = Path(args.out_dir).expanduser() / str(drop_data.get("drop_id") or "latest")
+            target_dir = Path(args.out_dir).expanduser() / chosen_drop_id
             target_dir.mkdir(parents=True, exist_ok=True)
             extracted = []
             with zipfile.ZipFile(io.BytesIO(zbytes), "r") as zf:
@@ -302,9 +307,12 @@ def main(argv: list[str] | None = None) -> int:
                     if member.endswith("/") or ".." in Path(member).parts:
                         continue
                     dest = (target_dir / member).resolve()
+                    if not str(dest).startswith(str(target_dir.resolve())):
+                        continue
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_bytes(zf.read(member))
                     extracted.append(str(dest))
+            drop_data["bundle_drop_id"] = chosen_drop_id
             drop_data["bundle_extracted_to"] = str(target_dir)
             drop_data["bundle_extracted_files"] = extracted
         if args.out:

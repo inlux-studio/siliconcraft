@@ -1317,7 +1317,7 @@ def build_resolve_drfx_bundle(
     validation = validate_resolve_drfx_bytes(raw)
     if not validation["valid"]:
         raise RuntimeError(f"Generated .drfx failed Fusion AST validation: {validation['errors']}")
-    suffix = "v4.5" if pack_variant == "core_10" else pack_variant
+    suffix = "v4.6" if pack_variant == "core_10" else pack_variant
     meta = {
         "filename": f"{safe_pack}_Titles_{suffix}.drfx",
         "pack_name": safe_pack,

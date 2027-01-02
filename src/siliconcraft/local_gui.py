@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""INLUX Studio — SiliconCraft v4.5 Zero-Terminal 4-Tab Local Studio.
+"""INLUX Studio — SiliconCraft v4.6 Zero-Terminal 4-Tab Local Studio.
 
 Double-click `Launch_SiliconCraft_Studio.command` (macOS) or `Launch_SiliconCraft_Studio.bat` (Windows),
 or run `siliconcraft studio` / `python3 siliconcraft_studio_gui.py`.
@@ -67,7 +67,7 @@ try:
     )
     HAS_PRO_CORE = True
 except Exception:
-    SILICONCRAFT_VERSION = "4.5.0"
+    SILICONCRAFT_VERSION = "4.6.0"
     from siliconcraft.local_comfy_ui import convert_comfy_api_to_ui_canvas  # type: ignore
     from siliconcraft.local_karaoke import (  # type: ignore
         build_offline_karaoke_pack,
@@ -919,7 +919,7 @@ def _run_local_broadcast_qc(body: dict[str, Any]) -> dict[str, Any]:
         "<style>body{font-family:Inter,Arial,sans-serif;background:#090A0C;color:#ECEEF2;padding:36px;max-width:860px;margin:auto}"
         "table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:11px 12px;border-bottom:1px solid #232730;text-align:left;font-size:13px}"
         "th{color:#9CA3AF;text-transform:uppercase;font-size:11px}code{background:#14171D;padding:2px 6px;border-radius:4px}</style></head><body>"
-        f"<h1>INLUX SiliconCraft v4.5 — Local Broadcast QC Certificate</h1>"
+        f"<h1>INLUX SiliconCraft v4.6 — Local Broadcast QC Certificate</h1>"
         f"<p><strong>File:</strong> {media_p.name} ({w}x{h}) &nbsp;|&nbsp; <strong>Profile:</strong> {plat_name} &nbsp;|&nbsp; <strong>Verdict:</strong> {verdict} ({score}/100)</p>"
         f"<p><strong>Verified At:</strong> {ts} &nbsp;|&nbsp; <strong>SHA-256 Seal:</strong> <code>{cert_sha}</code></p>"
         f"<table><thead><tr><th>Gate</th><th>Measured</th><th>Standard</th><th>Result</th></tr></thead><tbody>{rows_html}</tbody></table>"
@@ -977,7 +977,7 @@ def _sync_monthly_drop(body: dict[str, Any]) -> dict[str, Any]:
     api_base = str(body.get("api_base") or "https://studio.sitepulsefoundry.com").rstrip("/")
     key = str(body.get("license_key") or "").strip()
     requested_drop = str(body.get("drop_id") or "").strip()
-    headers = {"User-Agent": "INLUX-SiliconCraft-LocalStudio/4.5"}
+    headers = {"User-Agent": "INLUX-SiliconCraft-LocalStudio/4.6"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(f"{api_base}/api/v1/drops/latest", headers=headers)
@@ -1062,9 +1062,9 @@ def _system_doctor() -> dict[str, Any]:
     has_ass = _ffmpeg_has_filter(ff, "ass") if ff else False
     has_pil = _has_pillow()
     sub_engine = "libass" if has_ass else ("pillow_rgba_pipe" if has_pil else "stdlib_rgba_pipe")
-    drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.5.drfx"
+    drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.6.drfx"
     if not drfx_p.is_file():
-        drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.4.drfx"
+        drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.6.drfx"
     return {
         "os": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "python": platform.python_version(),
@@ -1087,7 +1087,7 @@ GUI_HTML = r"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>INLUX SiliconCraft v4.5 — Local Studio</title>
+  <title>INLUX SiliconCraft v4.6 — Local Studio</title>
   <style>
     :root {
       --void: #07080A; --base: #090A0C; --surface: #101115; --elev: #17191F;
@@ -1162,14 +1162,14 @@ GUI_HTML = r"""<!DOCTYPE html>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">INLUX SILICONCRAFT v4.5</div>
+    <div class="brand">INLUX SILICONCRAFT v4.6</div>
     <nav class="tabs" role="tablist">
       <button type="button" class="tab active" onclick="openTab('nle', this)">1. Timeline &amp; Captions</button>
       <button type="button" class="tab" onclick="openTab('qc', this)">2. Broadcast QC</button>
       <button type="button" class="tab" onclick="openTab('comfy', this)">3. ComfyUI MPS</button>
       <button type="button" class="tab" onclick="openTab('drops', this)">4. Monthly Drops</button>
     </nav>
-    <div id="sys-pill" class="pill">v4.5.0 &middot; 100% OFFLINE</div>
+    <div id="sys-pill" class="pill">v4.6.0 &middot; 100% OFFLINE</div>
   </header>
   <main class="wrap">
 
@@ -1192,13 +1192,13 @@ GUI_HTML = r"""<!DOCTYPE html>
           </div>
           <textarea id="nle-src" aria-label="Transcript input"></textarea>
           <div class="row-3">
-            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v45" /></div>
+            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v46" /></div>
             <div><label>Aspect Ratio</label><select id="nle-aspect"><option value="9:16">9:16 Shorts / Reels</option><option value="16:9">16:9 4K Cinema</option></select></div>
             <div><label>Karaoke Theme</label><select id="nle-theme"><option value="hormozi_pop">Hormozi Pop</option><option value="minimal_cinema">Minimal Cinema</option><option value="podcast_pill">Podcast Pill</option><option value="neon_clean">High-Contrast Clean</option></select></div>
           </div>
           <div class="actions">
             <button type="button" class="btn btn-primary" onclick="compileNle()">Compile Timeline &amp; Captions</button>
-            <button type="button" class="btn" onclick="downloadDrfx()">Download v4.5 .drfx (10 Templates)</button>
+            <button type="button" class="btn" onclick="downloadDrfx()">Download v4.6 .drfx (10 Templates)</button>
           </div>
         </div>
 
@@ -1573,7 +1573,7 @@ class StudioGUIHandler(BaseHTTPRequestHandler):
             if self.path == "/api/comfy-ui":
                 wf = body.get("workflow", body)
                 lint_sum = lint_comfy_workflow(wf)["summary"] if (HAS_PRO_CORE and lint_comfy_workflow) else {"note": "Core edition converter"}
-                ui_graph = convert_comfy_api_to_ui_canvas(wf, title="SiliconCraft Converted UI Canvas", note_text="Converted offline by INLUX SiliconCraft Local Studio v4.5.")
+                ui_graph = convert_comfy_api_to_ui_canvas(wf, title="SiliconCraft Converted UI Canvas", note_text="Converted offline by INLUX SiliconCraft Local Studio v4.6.")
                 self._send_json(200, {"ok": True, "lint_summary": lint_sum, "nodes_count": len(ui_graph["nodes"]), "links_count": len(ui_graph["links"]), "ui_canvas_workflow": ui_graph})
                 return
             if self.path == "/api/sync-drop":
@@ -1585,7 +1585,7 @@ class StudioGUIHandler(BaseHTTPRequestHandler):
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="INLUX SiliconCraft v4.5 Zero-Terminal 4-Tab Local Studio")
+    ap = argparse.ArgumentParser(description="INLUX SiliconCraft v4.6 Zero-Terminal 4-Tab Local Studio")
     ap.add_argument("--port", type=int, default=8410, help="Local port on 127.0.0.1 (default: 8410)")
     ap.add_argument("--no-browser", action="store_true", help="Do not auto-open browser (for headless tests)")
     args = ap.parse_args(argv)

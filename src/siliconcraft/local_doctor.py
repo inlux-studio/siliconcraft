@@ -138,8 +138,14 @@ def run_doctor(comfy_dir: Path | None = None) -> dict[str, Any]:
             "message": "ffmpeg/ffprobe not found on PATH. Install via `brew install ffmpeg` (macOS) for local QC and 10-bit mastering.",
         })
 
-    # Scan ComfyUI directory if provided or present at ~/ComfyUI
-    cdir = comfy_dir or (Path.home() / "ComfyUI")
+    # Scan ComfyUI directory if provided or present at ~/ComfyUI (defensive against minimal CI/Docker envs with no HOME/USERPROFILE)
+    if comfy_dir:
+        cdir = comfy_dir
+    else:
+        try:
+            cdir = Path.home() / "ComfyUI"
+        except RuntimeError:
+            cdir = Path.cwd() / "ComfyUI"
     comfy_scan: dict[str, Any] = {"checked_path": str(cdir), "found": False, "cuda_traps": [], "bad_models": []}
     if cdir.is_dir() and (cdir / "main.py").is_file():
         comfy_scan["found"] = True
