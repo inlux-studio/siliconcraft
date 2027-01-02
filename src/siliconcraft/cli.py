@@ -185,7 +185,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_kar.add_argument("--ffmpeg", default="", help="Optional path to local ffmpeg executable")
     p_kar.add_argument("--out-dir", default="./siliconcraft_karaoke")
 
-    p_drfx = sub.add_parser("drfx", help="Generate double-click DaVinci Resolve .drfx Title Pack (4 Fusion Text+ templates, 100% offline)")
+    p_drfx = sub.add_parser("drfx", help="Generate double-click DaVinci Resolve .drfx Title Pack (10 keyframed BezierSpline templates, 100% offline)")
     p_drfx.add_argument("--pack-name", default="INLUX_SiliconCraft", help="Category folder name inside Resolve Effects > Titles")
     p_drfx.add_argument("--font", default="Arial", help="Cross-platform default font")
     p_drfx.add_argument("--out", default="./INLUX_SiliconCraft_Titles_v4.0.drfx", help="Destination .drfx path")
@@ -253,6 +253,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--out", default="", help="Output UI canvas .json path (default: <stem>_ui.json)")
     p_ui.add_argument("--title", default="INLUX SiliconCraft Zero-CUDA Workflow", help="Canvas Note title")
 
+    p_gui = sub.add_parser("studio", help="Launch the 4-Tab Zero-Terminal Local GUI Studio on 127.0.0.1 (100% offline)")
+    p_gui.add_argument("--port", type=int, default=8410, help="Local port (default: 8410)")
+    p_gui.add_argument("--no-browser", action="store_true", help="Start server without opening browser")
+
+    p_drop = sub.add_parser("sync-drop", help="Fetch latest Monthly Drop (Mac MPS rule updates + 10-template animated .drfx metadata)")
+    p_drop.add_argument("--out", default="", help="Optional output JSON path")
+
     sub.add_parser("mcp", help="Run local stdio MCP server for Claude Code / Cursor / Codex / Antigravity")
     return ap
 
@@ -261,6 +268,25 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "mcp":
         return serve_stdio()
+    if args.cmd == "studio":
+        from .local_gui import main as gui_main
+        gui_argv = ["--port", str(args.port)]
+        if args.no_browser:
+            gui_argv.append("--no-browser")
+        return gui_main(gui_argv)
+    if args.cmd == "sync-drop":
+        import urllib.request
+        base = (args.api_base or "https://studio.sitepulsefoundry.com").rstrip("/")
+        hdrs = {"User-Agent": f"INLUX-SiliconCraft-CLI/{__version__}"}
+        if args.api_key:
+            hdrs["Authorization"] = f"Bearer {args.api_key}"
+        req = urllib.request.Request(f"{base}/api/v1/drops/latest", headers=hdrs)
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            drop_data = json.loads(resp.read().decode("utf-8"))
+        if args.out:
+            Path(args.out).write_text(json.dumps(drop_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(json.dumps(drop_data, indent=2, ensure_ascii=False))
+        return 0
 
     client = SiliconCraftClient(api_base=args.api_base or None, api_key=args.api_key or None)
 
