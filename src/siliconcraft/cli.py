@@ -32,6 +32,7 @@ from .local_karaoke import (
     build_offline_karaoke_pack,
     build_resolve_drfx_bundle,
     render_karaoke_alpha_video,
+    render_karaoke_burn_video,
     write_karaoke_pack_files,
 )
 from .local_qc import probe_media_file
@@ -181,14 +182,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_kar.add_argument("--remove-fillers", action="store_true", help="Scrub verbal fillers (um/uh/like/you know/stutters) while preserving true word timestamps")
     p_kar.add_argument("--filler-mode", default="standard", choices=["standard", "aggressive"])
     p_kar.add_argument("--font", default="", help="Cross-platform caption font (defaults to Arial / Noto Sans TC for CJK)")
-    p_kar.add_argument("--render-alpha", default="", choices=["", "prores", "webm"], help="Directly render transparent ProRes 4444 (.mov) or VP9 Alpha (.webm) caption overlay via local FFmpeg")
+    p_kar.add_argument("--render-alpha", default="", choices=["", "prores", "webm"], help="Directly render Zero-libass CJK+Latin 12-bit ProRes 4444 (.mov) or VP9 Alpha (.webm) overlay via local FFmpeg")
+    p_kar.add_argument("--render-burn", default="", help="Directly burn Zero-libass CJK+Latin 1.14x pop-scale captions onto a local .mp4/.mov video")
+    p_kar.add_argument("--force-zero-libass", action="store_true", help="Force Pillow/stdlib RGBA pipe even if FFmpeg has libass")
     p_kar.add_argument("--ffmpeg", default="", help="Optional path to local ffmpeg executable")
     p_kar.add_argument("--out-dir", default="./siliconcraft_karaoke")
 
-    p_drfx = sub.add_parser("drfx", help="Generate double-click DaVinci Resolve .drfx Title Pack (10 keyframed BezierSpline templates, 100% offline)")
+    p_drfx = sub.add_parser("drfx", help="Generate double-click DaVinci Resolve .drfx Title Pack (10 trapezoidal AnimCurves Mirror=0 templates + 10 PNG thumbs, 100% offline)")
     p_drfx.add_argument("--pack-name", default="INLUX_SiliconCraft", help="Category folder name inside Resolve Effects > Titles")
     p_drfx.add_argument("--font", default="Arial", help="Cross-platform default font")
-    p_drfx.add_argument("--out", default="./INLUX_SiliconCraft_Titles_v4.0.drfx", help="Destination .drfx path")
+    p_drfx.add_argument("--out", default="./INLUX_SiliconCraft_Titles_v4.5.drfx", help="Destination .drfx path")
 
     p_wcmd = sub.add_parser("whisper-cmd", help="Generate 1-click $0 local mlx-whisper / WhisperX / faster-whisper / whisper.cpp commands")
     p_wcmd.add_argument("media", nargs="?", default="interview_raw.mp4", help="Local media path to transcribe")
@@ -403,8 +406,24 @@ def main(argv: list[str] | None = None) -> int:
                 duration_sec=float(pack.get("total_duration_sec") or 10.0),
                 fmt=args.render_alpha,
                 ffmpeg_bin=args.ffmpeg,
+                force_zero_libass=bool(args.force_zero_libass),
             )
             written["alpha_overlay"] = str(alpha_p)
+        if args.render_burn:
+            w_px, h_px = (1080, 1920) if args.aspect == "9:16" else (1920, 1080)
+            burn_p = out_dir / f"{args.project}_burned_{args.aspect.replace(':', 'x')}.mp4"
+            summary["burn_render"] = render_karaoke_burn_video(
+                Path(args.render_burn),
+                Path(written["karaoke_ass"]),
+                burn_p,
+                width=w_px,
+                height=h_px,
+                fps=args.fps,
+                duration_sec=float(pack.get("total_duration_sec") or 10.0),
+                ffmpeg_bin=args.ffmpeg,
+                force_zero_libass=bool(args.force_zero_libass),
+            )
+            written["burned_mp4"] = str(burn_p)
         summary["written_files"] = written
         print(json.dumps(summary, indent=2, ensure_ascii=False))
         return 0

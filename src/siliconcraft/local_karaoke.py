@@ -1317,7 +1317,7 @@ def build_resolve_drfx_bundle(
     validation = validate_resolve_drfx_bytes(raw)
     if not validation["valid"]:
         raise RuntimeError(f"Generated .drfx failed Fusion AST validation: {validation['errors']}")
-    suffix = "v4.4" if pack_variant == "core_10" else pack_variant
+    suffix = "v4.5" if pack_variant == "core_10" else pack_variant
     meta = {
         "filename": f"{safe_pack}_Titles_{suffix}.drfx",
         "pack_name": safe_pack,
@@ -1733,44 +1733,50 @@ def render_karaoke_alpha_video(
     duration_sec: float = 10.0,
     fmt: str = "prores",
     ffmpeg_bin: str = "",
+    force_zero_libass: bool = False,
 ) -> dict[str, Any]:
-    """Render a genuine transparent Alpha caption overlay (ProRes 4444 .mov or VP9 Alpha .webm) via local FFmpeg."""
-    ff = ffmpeg_bin or shutil.which("ffmpeg") or ""
-    if not ff:
-        raise FileNotFoundError("ffmpeg executable not found on PATH; pass --ffmpeg /path/to/ffmpeg.")
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    ass_esc = str(ass_path.resolve()).replace("\\", "/").replace(":", r"\:")
-    dur_s = f"{max(0.5, float(duration_sec) + 0.25):.2f}"
-    if fmt == "webm":
-        cmd = [
-            ff, "-nostdin", "-y",
-            "-f", "lavfi", "-i", f"color=c=black@0.0:s={width}x{height}:r={fps:g}:d={dur_s},format=rgba",
-            "-vf", f"ass='{ass_esc}':alpha=1,format=yuva420p",
-            "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "2M", "-auto-alt-ref", "0",
-            "-metadata:s:v:0", "alpha_mode=1",
-            str(out_path),
-        ]
-    else:
-        cmd = [
-            ff, "-nostdin", "-y",
-            "-f", "lavfi", "-i", f"color=c=black@0.0:s={width}x{height}:r={fps:g}:d={dur_s},format=rgba",
-            "-vf", f"ass='{ass_esc}':alpha=1,format=yuva444p10le",
-            "-c:v", "prores_ks", "-profile:v", "4444", "-vendor", "apl0",
-            "-bits_per_mb", "8000", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16",
-            str(out_path),
-        ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-    if proc.returncode != 0 or not out_path.is_file():
-        raise RuntimeError(f"FFmpeg alpha render failed (rc={proc.returncode}): {proc.stderr[-400:]}")
-    return {
-        "rendered": True,
-        "format": fmt,
-        "output_path": str(out_path),
-        "size_bytes": out_path.stat().st_size,
-        "resolution": f"{width}x{height}",
-        "fps": fps,
-        "duration_sec": float(dur_s),
-    }
+    """Render genuine transparent ProRes 4444 Alpha (.mov) or VP9 Alpha (.webm) via Zero-libass CJK+Latin RGBA Pipe."""
+    from .rgba_caption_renderer import render_alpha_caption_video
+
+    return render_alpha_caption_video(
+        ass_path,
+        out_path,
+        width=width,
+        height=height,
+        fps=fps,
+        duration_sec=duration_sec,
+        fmt=fmt,
+        ffmpeg_bin=ffmpeg_bin,
+        force_zero_libass=force_zero_libass,
+    )
+
+
+def render_karaoke_burn_video(
+    media_path: Path,
+    ass_path: Path,
+    out_path: Path,
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    fps: float = 24.0,
+    duration_sec: float | None = None,
+    ffmpeg_bin: str = "",
+    force_zero_libass: bool = False,
+) -> dict[str, Any]:
+    """Burn CJK+Latin 1.14x pop-scale karaoke captions onto any local MP4/MOV without requiring libass."""
+    from .rgba_caption_renderer import render_burned_caption_video
+
+    return render_burned_caption_video(
+        media_path,
+        ass_path,
+        out_path,
+        width=width,
+        height=height,
+        fps=fps,
+        duration_sec=duration_sec,
+        ffmpeg_bin=ffmpeg_bin,
+        force_zero_libass=force_zero_libass,
+    )
 
 
 def write_karaoke_pack_files(pack: dict[str, Any], out_dir: Path, project_name: str) -> dict[str, str]:

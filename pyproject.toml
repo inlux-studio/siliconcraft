@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "inlux-siliconcraft"
-version = "2.9.0"
+version = "3.0.0"
 description = "Cinema-Grade CJK+Latin Pop-Scale Zero-libass Mac Studio GUI + 10-Template Trapezoidal AnimCurves .drfx (10 PNG Thumbs) + VP9 alpha_mode=1 & ProRes 4444 Alpha + 10-Bit Broadcast QC + 11 Mac-Validated ComfyUI Canvases"
 readme = "README.md"
 license = {text = "MIT"}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""INLUX Studio — SiliconCraft v4.4 Zero-Terminal 4-Tab Local Studio.
+"""INLUX Studio — SiliconCraft v4.5 Zero-Terminal 4-Tab Local Studio.
 
 Double-click `Launch_SiliconCraft_Studio.command` (macOS) or `Launch_SiliconCraft_Studio.bat` (Windows),
 or run `siliconcraft studio` / `python3 siliconcraft_studio_gui.py`.
@@ -48,6 +48,8 @@ for candidate in (
     HERE / "siliconcraft_cli" / "src",
     HERE.parent / "studio_mcp_server",
     HERE.parent / "siliconcraft_cli" / "src",
+    HERE.parent.parent / "studio_mcp_server",
+    HERE.parent.parent / "siliconcraft_cli" / "src",
     HERE.parent.parent / "product_apple_silicon_comfy_kit" / "release_bundle",
 ):
     if candidate.is_dir() and str(candidate) not in sys.path:
@@ -65,7 +67,7 @@ try:
     )
     HAS_PRO_CORE = True
 except Exception:
-    SILICONCRAFT_VERSION = "4.4.0"
+    SILICONCRAFT_VERSION = "4.5.0"
     from siliconcraft.local_comfy_ui import convert_comfy_api_to_ui_canvas  # type: ignore
     from siliconcraft.local_karaoke import (  # type: ignore
         build_offline_karaoke_pack,
@@ -917,7 +919,7 @@ def _run_local_broadcast_qc(body: dict[str, Any]) -> dict[str, Any]:
         "<style>body{font-family:Inter,Arial,sans-serif;background:#090A0C;color:#ECEEF2;padding:36px;max-width:860px;margin:auto}"
         "table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:11px 12px;border-bottom:1px solid #232730;text-align:left;font-size:13px}"
         "th{color:#9CA3AF;text-transform:uppercase;font-size:11px}code{background:#14171D;padding:2px 6px;border-radius:4px}</style></head><body>"
-        f"<h1>INLUX SiliconCraft v4.2 — Local Broadcast QC Certificate</h1>"
+        f"<h1>INLUX SiliconCraft v4.5 — Local Broadcast QC Certificate</h1>"
         f"<p><strong>File:</strong> {media_p.name} ({w}x{h}) &nbsp;|&nbsp; <strong>Profile:</strong> {plat_name} &nbsp;|&nbsp; <strong>Verdict:</strong> {verdict} ({score}/100)</p>"
         f"<p><strong>Verified At:</strong> {ts} &nbsp;|&nbsp; <strong>SHA-256 Seal:</strong> <code>{cert_sha}</code></p>"
         f"<table><thead><tr><th>Gate</th><th>Measured</th><th>Standard</th><th>Result</th></tr></thead><tbody>{rows_html}</tbody></table>"
@@ -974,7 +976,8 @@ def _run_local_qc_autofix(body: dict[str, Any]) -> dict[str, Any]:
 def _sync_monthly_drop(body: dict[str, Any]) -> dict[str, Any]:
     api_base = str(body.get("api_base") or "https://studio.sitepulsefoundry.com").rstrip("/")
     key = str(body.get("license_key") or "").strip()
-    headers = {"User-Agent": "INLUX-SiliconCraft-LocalStudio/4.3"}
+    requested_drop = str(body.get("drop_id") or "").strip()
+    headers = {"User-Agent": "INLUX-SiliconCraft-LocalStudio/4.5"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(f"{api_base}/api/v1/drops/latest", headers=headers)
@@ -982,13 +985,17 @@ def _sync_monthly_drop(body: dict[str, Any]) -> dict[str, Any]:
         data = json.loads(resp.read().decode("utf-8"))
     drops_dir = HERE / "monthly_drops"
     drops_dir.mkdir(parents=True, exist_ok=True)
-    drop_id = str(data.get("drop_id") or "latest")
+    drop_id = requested_drop or str(data.get("drop_id") or "latest")
     out_json = drops_dir / f"drop_{drop_id}.json"
     out_json.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
     extracted_files: list[str] = []
     bundle_downloaded = False
-    bundle_url = str(data.get("subscriber_bundle_url") or "")
+    bundle_url = (
+        f"{api_base}/api/v1/drops/{requested_drop}/bundle.zip"
+        if requested_drop
+        else str(data.get("subscriber_bundle_url") or "")
+    )
     if key and bundle_url and data.get("entitlement") == "pro_drop_unlocked":
         try:
             breq = urllib.request.Request(bundle_url, headers=headers)
@@ -1055,9 +1062,9 @@ def _system_doctor() -> dict[str, Any]:
     has_ass = _ffmpeg_has_filter(ff, "ass") if ff else False
     has_pil = _has_pillow()
     sub_engine = "libass" if has_ass else ("pillow_rgba_pipe" if has_pil else "stdlib_rgba_pipe")
-    drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.4.drfx"
+    drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.5.drfx"
     if not drfx_p.is_file():
-        drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.3.drfx"
+        drfx_p = HERE / "resolve_templates" / "INLUX_SiliconCraft_Titles_v4.4.drfx"
     return {
         "os": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "python": platform.python_version(),
@@ -1080,83 +1087,104 @@ GUI_HTML = r"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>INLUX SiliconCraft v4.4 - Local Studio</title>
+  <title>INLUX SiliconCraft v4.5 — Local Studio</title>
   <style>
     :root {
-      --void: #07080A; --base: #090A0C; --surface: #111216; --elev: #181A20;
-      --line: rgba(255,255,255,0.09); --line-hi: rgba(255,255,255,0.20);
-      --ink: #ECEEF2; --muted: #A0A6B2;
-      --ok: #16A34A; --ok-txt: #4ADE80; --fail: #F87171;
+      --void: #07080A; --base: #090A0C; --surface: #101115; --elev: #17191F;
+      --line: rgba(255,255,255,0.08); --line-hi: rgba(255,255,255,0.18);
+      --ink: #F2F4F7; --muted: #A6AEBC; --dim: #949CA9;
+      --fail: #FCA5A5;
       --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Noto Sans TC', sans-serif;
       --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { background: var(--base); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.55; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 24px; background: var(--void); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; gap: 12px; flex-wrap: wrap; }
-    .brand { font-weight: 600; letter-spacing: 0.08em; font-size: 13px; text-transform: uppercase; }
-    .pill { font-family: var(--mono); font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line-hi); color: var(--ok-txt); background: rgba(22,163,74,0.10); font-variant-numeric: tabular-nums; }
-    .wrap { max-width: 1240px; margin: 0 auto; padding: 24px; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
-    .tab { padding: 9px 15px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); cursor: pointer; font-weight: 600; font-size: 13px; transition: all 0.15s ease; }
-    .tab.active { background: #FFFFFF; color: #090A0C; border-color: #FFFFFF; }
+    body { background: var(--void); color: var(--ink); font-family: var(--sans); font-size: 14px; line-height: 1.6; -webkit-font-smoothing: antialiased; min-height: 100vh; display: flex; flex-direction: column; }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 0 28px; height: 56px; background: rgba(7,8,10,0.96); box-shadow: inset 0 -1px 0 var(--line); position: sticky; top: 0; z-index: 20; gap: 16px; }
+    .brand { font-weight: 600; letter-spacing: 0.14em; font-size: 12px; text-transform: uppercase; color: #FFFFFF; white-space: nowrap; }
+    .tabs { display: flex; gap: 4px; align-items: center; }
+    .tab { padding: 7px 14px; border-radius: 4px; background: transparent; border: 0; color: var(--muted); cursor: pointer; font-weight: 500; font-size: 12px; transition: background 150ms cubic-bezier(0.22,1,0.36,1), color 150ms ease; white-space: nowrap; }
+    .tab:hover { color: #FFFFFF; background: rgba(255,255,255,0.06); }
+    .tab.active { background: #FFFFFF; color: #07080A; font-weight: 600; }
+    .pill { font-family: var(--mono); font-size: 12px; padding: 4px 10px; border-radius: 4px; box-shadow: 0 0 0 1px rgba(255,255,255,0.14); color: #DCE0E6; background: #101115; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .wrap { max-width: 1320px; width: 100%; margin: 0 auto; padding: 28px 28px 32px; flex: 1; display: flex; flex-direction: column; gap: 22px; }
     .pane { display: none; }
     .pane.active { display: block; }
-    .grid-2 { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 20px; }
-    @media (max-width: 920px) { .grid-2 { grid-template-columns: 1fr; } }
-    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-    .card h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
-    .sub { font-size: 12px; color: var(--muted); }
-    .dropzone { border: 1px dashed var(--line-hi); border-radius: 6px; padding: 12px; text-align: center; background: var(--void); cursor: pointer; font-size: 12px; color: var(--muted); }
-    textarea, input, select { width: 100%; background: var(--void); border: 1px solid var(--line-hi); border-radius: 6px; color: var(--ink); padding: 9px 12px; font-family: var(--mono); font-size: 12px; }
-    textarea { min-height: 130px; resize: vertical; line-height: 1.5; }
-    .row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-    .row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-    label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-family: var(--mono); text-transform: uppercase; letter-spacing: 0.05em; }
-    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .btn { padding: 9px 14px; border-radius: 6px; border: 1px solid var(--line-hi); background: var(--elev); color: var(--ink); font-weight: 600; font-size: 13px; cursor: pointer; }
-    .btn-primary { background: #FFFFFF; color: #090A0C; border-color: #FFFFFF; }
-    .btn-ok { background: var(--ok); color: #FFFFFF; border-color: var(--ok); }
-    .btn-sm { padding: 7px 12px; font-size: 12px; }
-    .stage { background: #040507; border: 1px solid var(--line-hi); border-radius: 8px; padding: 18px; min-height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
-    .caption-preview { font-size: 24px; font-weight: 700; text-align: center; letter-spacing: -0.02em; }
-    .caption-preview .hi { color: #FACC15; }
-    .tracks { width: 100%; display: flex; flex-direction: column; gap: 6px; }
-    .track-row { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; }
-    .track-lbl { width: 150px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .track-bar { flex: 1; height: 20px; background: var(--void); border: 1px solid var(--line); border-radius: 4px; display: flex; gap: 3px; padding: 2px; }
-    .clip-blk { height: 100%; border-radius: 2px; background: #2D3340; flex: 1; }
-    .clip-blk.audio { background: #143524; }
-    .logbox { background: var(--void); border: 1px solid var(--line); border-radius: 6px; padding: 12px; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: pre-wrap; max-height: 240px; overflow: auto; }
+    .grid-2 { display: grid; grid-template-columns: 1.02fr 0.98fr; gap: 24px; align-items: stretch; }
+    @media (max-width: 960px) { .topbar { height: auto; padding: 12px 16px; flex-wrap: wrap; } .tabs { flex-wrap: wrap; } .grid-2 { grid-template-columns: 1fr; } }
+    .card { background: var(--surface); border: 0; box-shadow: 0 0 0 1px rgba(255,255,255,0.09); border-radius: 6px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+    .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+    .card h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.02em; color: #FFFFFF; }
+    .card-tag { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+    .sub { font-size: 12px; color: var(--muted); line-height: 1.6; }
+    .dropzone { border: 1px dashed rgba(255,255,255,0.22); border-radius: 6px; padding: 13px 16px; text-align: center; background: #0B0C10; cursor: pointer; font-size: 12px; color: #C8CED8; transition: border-color 150ms ease; }
+    .dropzone:hover { border-color: rgba(255,255,255,0.45); color: #FFFFFF; }
+    textarea, input, select { width: 100%; background: #0A0B0E; border: 0; box-shadow: 0 0 0 1px rgba(255,255,255,0.14); border-radius: 4px; color: var(--ink); padding: 10px 12px; font-family: var(--mono); font-size: 12px; }
+    textarea { min-height: 148px; resize: vertical; line-height: 1.55; }
+    .row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; font-family: var(--mono); letter-spacing: 0.02em; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn { padding: 10px 16px; border-radius: 4px; border: 0; box-shadow: 0 0 0 1px rgba(255,255,255,0.20); background: var(--elev); color: var(--ink); font-weight: 600; font-size: 12px; cursor: pointer; transition: background 150ms cubic-bezier(0.22,1,0.36,1), transform 120ms ease; }
+    .btn:hover { background: #22252E; color: #FFFFFF; }
+    .btn:active { transform: scale(0.985); }
+    .btn-full { width: 100%; }
+    .btn-primary { background: #FFFFFF; color: #07080A; box-shadow: none; }
+    .btn-primary:hover { background: #DCE0E6; color: #07080A; }
+    .btn-ok { background: #1F242D; color: #FFFFFF; box-shadow: 0 0 0 1px rgba(255,255,255,0.34); }
+    .btn-sm { padding: 8px 12px; font-size: 12px; }
+    .stage { background: #050608; box-shadow: 0 0 0 1px rgba(255,255,255,0.12); border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
+    .stage-bar { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: #0B0C10; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 12px; color: var(--muted); }
+    .stage-viewport { padding: 34px 24px 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: radial-gradient(ellipse at 50% 0%, rgba(255,255,255,0.05) 0%, rgba(5,6,8,0) 70%); }
+    .caption-preview { font-size: 22px; font-weight: 600; text-align: center; letter-spacing: -0.02em; color: #ECEEF2; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 10px 18px; border-radius: 6px; background: rgba(16,17,21,0.92); box-shadow: 0 0 0 1px rgba(255,255,255,0.14); }
+    .caption-preview .hi { color: #07080A; background: #FFFFFF; padding: 2px 9px; border-radius: 4px; font-weight: 600; }
+    .stage-timeline { padding: 16px; border-top: 1px solid var(--line); background: #08090C; }
+    .tracks { width: 100%; display: flex; flex-direction: column; gap: 8px; }
+    .track-row { display: flex; align-items: center; gap: 12px; font-family: var(--mono); font-size: 12px; }
+    .track-lbl { width: 156px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .track-bar { flex: 1; height: 22px; background: var(--void); box-shadow: 0 0 0 1px var(--line); border-radius: 4px; display: flex; gap: 4px; padding: 3px; }
+    .clip-blk { height: 100%; border-radius: 2px; background: #2B2D33; flex: 1; }
+    .clip-blk.audio { background: #464952; }
+    .logbox { background: #0A0B0E; box-shadow: 0 0 0 1px var(--line); border-radius: 4px; padding: 14px; font-family: var(--mono); font-size: 12px; color: #B8C0CE; white-space: pre-wrap; max-height: 200px; overflow: auto; font-variant-numeric: tabular-nums; flex: 1; }
+    .dock { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; padding-top: 20px; border-top: 1px solid var(--line); }
+    @media (max-width: 900px) { .dock { grid-template-columns: repeat(2, 1fr); } }
+    .dock-cell { background: var(--surface); box-shadow: 0 0 0 1px var(--line); border-radius: 6px; padding: 16px 18px; }
+    .dock-k { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+    .dock-v { font-size: 16px; font-weight: 600; color: #FFFFFF; margin-top: 4px; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+    .dock-s { font-size: 12px; color: var(--dim); margin-top: 2px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
-    th { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; }
-    .tag-ok { color: var(--ok-txt); font-family: var(--mono); font-weight: 600; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); }
+    th { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+    .tag-ok { color: #ECEEF2; font-family: var(--mono); font-weight: 600; }
     .tag-fail { color: var(--fail); font-family: var(--mono); font-weight: 600; }
     .hide { display: none; }
   </style>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">INLUX SILICONCRAFT v4.4 &middot; LOCAL STUDIO</div>
-    <div id="sys-pill" class="pill">100% OFFLINE &middot; ZERO UPLOAD</div>
+    <div class="brand">INLUX SILICONCRAFT v4.5</div>
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab active" onclick="openTab('nle', this)">1. Timeline &amp; Captions</button>
+      <button type="button" class="tab" onclick="openTab('qc', this)">2. Broadcast QC</button>
+      <button type="button" class="tab" onclick="openTab('comfy', this)">3. ComfyUI MPS</button>
+      <button type="button" class="tab" onclick="openTab('drops', this)">4. Monthly Drops</button>
+    </nav>
+    <div id="sys-pill" class="pill">v4.5.0 &middot; 100% OFFLINE</div>
   </header>
   <main class="wrap">
-    <nav class="tabs" role="tablist">
-      <button type="button" class="tab active" onclick="openTab('nle', this)">1. Video &rarr; Captions &amp; Resolve</button>
-      <button type="button" class="tab" onclick="openTab('qc', this)">2. Real-File 10-Bit Broadcast QC</button>
-      <button type="button" class="tab" onclick="openTab('comfy', this)">3. ComfyUI 11 Canvas &amp; Models</button>
-      <button type="button" class="tab" onclick="openTab('drops', this)">4. Monthly Drops &amp; License Sync</button>
-    </nav>
 
     <!-- TAB 1: MEDIA + TRANSCRIPT -> RESOLVE / BURNED MP4 / ALPHA -->
     <section id="pane-nle" class="pane active">
       <div class="grid-2">
         <div class="card">
-          <h2>Local Video / Audio &rarr; Resolve Timeline &amp; Captions</h2>
-          <p class="sub">Enter any local .mp4/.mov/.wav to auto-transcribe locally via mlx-whisper (zero cloud upload), or drop an .srt / MacWhisper .json directly.</p>
+          <div class="card-head">
+            <h2>Media &amp; Transcript Compiler</h2>
+            <span class="card-tag">LOCAL &middot; 0 B UPLOADED</span>
+          </div>
+          <p class="sub">Enter a local video path to transcribe with Apple Silicon mlx-whisper, or drop any .srt / MacWhisper .json below.</p>
           <div class="row">
-            <div><label>Local Video / Audio Path (for Whisper, Relink &amp; Burn-In)</label><input id="nle-media" placeholder="/Volumes/Footage/interview_master.mp4" /></div>
-            <div><label>Local Whisper Action</label><button type="button" class="btn" style="width:100%" onclick="runLocalWhisper()">Auto-Transcribe Video Locally</button></div>
+            <div><label>Local Master Clip Path</label><input id="nle-media" placeholder="/Volumes/Footage/interview_master.mp4" /></div>
+            <div><label>Local Whisper Engine</label><button type="button" class="btn btn-full" onclick="runLocalWhisper()">Auto-Transcribe Video Locally</button></div>
           </div>
           <div class="dropzone" onclick="document.getElementById('nle-file').click()">
             Drop .srt / .vtt / MacWhisper .json here (or click to browse)
@@ -1164,32 +1192,43 @@ GUI_HTML = r"""<!DOCTYPE html>
           </div>
           <textarea id="nle-src" aria-label="Transcript input"></textarea>
           <div class="row-3">
-            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v44" /></div>
+            <div><label>Project Name</label><input id="nle-proj" value="Client_Cut_v45" /></div>
             <div><label>Aspect Ratio</label><select id="nle-aspect"><option value="9:16">9:16 Shorts / Reels</option><option value="16:9">16:9 4K Cinema</option></select></div>
             <div><label>Karaoke Theme</label><select id="nle-theme"><option value="hormozi_pop">Hormozi Pop</option><option value="minimal_cinema">Minimal Cinema</option><option value="podcast_pill">Podcast Pill</option><option value="neon_clean">High-Contrast Clean</option></select></div>
           </div>
           <div class="actions">
             <button type="button" class="btn btn-primary" onclick="compileNle()">Compile Timeline &amp; Captions</button>
-            <button type="button" class="btn" onclick="downloadDrfx()">Download 10-Template AnimCurves .drfx (with PNG Thumbs)</button>
+            <button type="button" class="btn" onclick="downloadDrfx()">Download v4.5 .drfx (10 Templates)</button>
           </div>
         </div>
 
         <div class="card">
-          <h2>Live Track Preview &amp; 1-Click Renders</h2>
+          <div class="card-head">
+            <h2>Monitor Stage &amp; Zero-libass Export</h2>
+            <span class="card-tag">24 FPS &middot; BT.709</span>
+          </div>
           <div class="stage">
-            <div id="cap-preview" class="caption-preview">TRUE <span class="hi">ZERO-JITTER</span> LOCAL KARAOKE</div>
-            <div id="cap-meta" class="sub">Click Compile to preview word bursts &amp; 6-track NLE layout.</div>
-            <div id="track-viz" class="tracks"></div>
+            <div class="stage-bar">
+              <span>TC 00:00:03:04 &middot; SAFE ZONE Y=0.28</span>
+              <span>CJK + 1.14x POP-SCALE</span>
+            </div>
+            <div class="stage-viewport">
+              <div id="cap-preview" class="caption-preview"><span>LOCAL</span><span class="hi">POST-PRODUCTION</span><span>ENGINE</span></div>
+              <div id="cap-meta" class="sub">Single-master relink &middot; 6-track NLE assembly verified.</div>
+            </div>
+            <div class="stage-timeline">
+              <div id="track-viz" class="tracks"></div>
+            </div>
           </div>
           <div class="actions hide" id="nle-downloads">
-            <button type="button" class="btn btn-sm btn-primary" onclick="dlBlob('fcpxml')">.fcpxml (Resolve / FCP)</button>
-            <button type="button" id="btn-otio" class="btn btn-sm" onclick="dlBlob('otio')">.otio (6-Track)</button>
-            <button type="button" class="btn btn-sm" onclick="dlBlob('ass')">.ass Karaoke</button>
+            <button type="button" class="btn btn-sm btn-primary" onclick="dlBlob('fcpxml')">Export .fcpxml</button>
+            <button type="button" id="btn-otio" class="btn btn-sm" onclick="dlBlob('otio')">Export .otio</button>
+            <button type="button" class="btn btn-sm" onclick="dlBlob('ass')">Export .ass</button>
             <button type="button" class="btn btn-sm btn-ok" onclick="renderBurned()">Render Burned MP4</button>
             <button type="button" class="btn btn-sm" onclick="renderAlpha('prores')">ProRes 4444 Alpha</button>
             <button type="button" class="btn btn-sm" onclick="renderAlpha('webm')">VP9 Alpha</button>
           </div>
-          <pre id="nle-log" class="logbox">Ready. Sample transcript pre-loaded for instant 1-click verification.</pre>
+          <pre id="nle-log" class="logbox">Compiling pre-loaded sample timeline...</pre>
         </div>
       </div>
     </section>
@@ -1198,7 +1237,7 @@ GUI_HTML = r"""<!DOCTYPE html>
     <section id="pane-qc" class="pane">
       <div class="grid-2">
         <div class="card">
-          <h2>Local Real-File 10-Bit Broadcast QC (ffprobe + EBU R128)</h2>
+          <div class="card-head"><h2>Real-File 10-Bit Broadcast QC</h2><span class="card-tag">FFPROBE + EBU R128</span></div>
           <p class="sub">Inspects actual local .mp4 / .mov streams on disk — checks 10-bit pixel format, hvc1/ProRes tag, BT.709 primaries, CFR vs VFR drift, and EBU R128 loudness.</p>
           <div><label>Local MP4 / MOV File Path</label><input id="qc-path" placeholder="/Volumes/Renders/client_master.mp4" /></div>
           <div><label>Delivery Platform Standard</label>
@@ -1219,7 +1258,7 @@ GUI_HTML = r"""<!DOCTYPE html>
           <pre id="qc-log" class="logbox">Enter a local .mp4 or .mov path to audit with real ffprobe + FFmpeg EBU R128.</pre>
         </div>
         <div class="card">
-          <h2>6-Gate Broadcast Audit Matrix</h2>
+          <div class="card-head"><h2>6-Gate Broadcast Audit Matrix</h2><span class="card-tag">SHA-256 SEAL</span></div>
           <table>
             <thead><tr><th>Gate</th><th>Measured</th><th>Standard</th><th>Result</th></tr></thead>
             <tbody id="qc-table"><tr><td colspan="4" class="sub">No file audited yet.</td></tr></tbody>
@@ -1232,7 +1271,7 @@ GUI_HTML = r"""<!DOCTYPE html>
     <section id="pane-comfy" class="pane">
       <div class="grid-2">
         <div class="card">
-          <h2>ComfyUI API &rarr; Drag-Drop UI Canvas Converter</h2>
+          <div class="card-head"><h2>ComfyUI API &rarr; UI Canvas Converter</h2><span class="card-tag">28 MPS RULES</span></div>
           <p class="sub">All 11 bundled UI Canvas workflows are live-verified against 1,012 real Mac Studio ComfyUI nodes (0 errors). Drop any custom API JSON to transpile.</p>
           <textarea id="wf-src" aria-label="ComfyUI workflow JSON"></textarea>
           <div class="actions">
@@ -1242,10 +1281,10 @@ GUI_HTML = r"""<!DOCTYPE html>
           <pre id="wf-log" class="logbox">Ready to audit 28 MPS rules &amp; build LiteGraph v0.4 drag-and-drop JSON.</pre>
         </div>
         <div class="card">
-          <h2>Local ComfyUI Model Auditor &amp; HuggingFace Links</h2>
+          <div class="card-head"><h2>Local Model Auditor &amp; 11 Canvases</h2><span class="card-tag">25/25 UNGATED HF</span></div>
           <div class="row">
             <div><label>Local ComfyUI Directory</label><input id="comfy-dir" placeholder="~/ComfyUI" value="~/ComfyUI" /></div>
-            <div><label>Scan Models</label><button type="button" class="btn" style="width:100%" onclick="runComfyAudit()">Audit Missing Models</button></div>
+            <div><label>Scan Models</label><button type="button" class="btn btn-full" onclick="runComfyAudit()">Audit Missing Models</button></div>
           </div>
           <pre id="comfy-audit-log" class="logbox">Click "Audit Missing Models" to get verified HuggingFace URLs and resumable curl commands.</pre>
           <table>
@@ -1260,19 +1299,45 @@ GUI_HTML = r"""<!DOCTYPE html>
     <section id="pane-drops" class="pane">
       <div class="grid-2">
         <div class="card">
-          <h2>Monthly Drops &amp; License Sync ($9/mo Pass / Pro Key)</h2>
-          <p class="sub">Pull the latest Mac MPS compatibility rulebook for newly released open video models (FLUX / Wan / LTX / Qwen) and seasonal animated .drfx packs straight into this folder.</p>
-          <div><label>Polar License Key (Optional for Free Metadata / Required for Full Drop)</label><input id="drop-key" placeholder="ILX-SC-PRO-... or ILX-SC-PASS-..." /></div>
+          <div class="card-head"><h2>Monthly Drops &amp; License Sync</h2><span class="card-tag">SUBSCRIBER VAULT</span></div>
+          <p class="sub">Pull subscriber-only monthly packs: each month ships a distinct Mac-validated ComfyUI API+UI workflow, 5 exclusive trapezoidal .drfx templates + PNG thumbnails, and M3 Ultra telemetry notes.</p>
+          <div class="row">
+            <div><label>Polar License Key</label><input id="drop-key" placeholder="ILX-SC-PRO-... or ILX-SC-PASS-..." /></div>
+            <div><label>Drop Month</label><select id="drop-month"><option value="2027-01">2027-01 (LTX-Video 2B + 5 Editorial .drfx)</option><option value="2026-12">2026-12 (FLUX.2-Klein 4B + 5 Doc .drfx)</option></select></div>
+          </div>
           <div><label>Drop Server URL</label><input id="drop-url" value="https://studio.sitepulsefoundry.com" /></div>
           <div class="actions">
-            <button type="button" class="btn btn-primary" onclick="syncMonthlyDrop()">Check &amp; Sync Latest Monthly Drop</button>
+            <button type="button" class="btn btn-primary" onclick="syncMonthlyDrop()">Check &amp; Sync Selected Drop Pack</button>
           </div>
-          <pre id="drop-log" class="logbox">Offline by default. Click Sync only when you want to fetch the latest monthly ruleset &amp; animated templates.</pre>
+          <pre id="drop-log" class="logbox">Offline by default. Click Sync to fetch &amp; unpack the selected monthly drop ZIP.</pre>
         </div>
         <div class="card">
-          <h2>Local Workstation Doctor</h2>
+          <div class="card-head"><h2>Local Workstation Doctor</h2><span class="card-tag">HARDWARE PROBE</span></div>
           <pre id="doc-summary" class="logbox">Loading local workstation telemetry...</pre>
         </div>
+      </div>
+    </section>
+
+    <section class="dock" aria-label="Workstation Telemetry">
+      <div class="dock-cell">
+        <div class="dock-k">CAPTION RENDER ENGINE</div>
+        <div class="dock-v" id="dock-engine">Zero-libass RGBA</div>
+        <div class="dock-s">CJK + Latin 1.14x Pop-Scale</div>
+      </div>
+      <div class="dock-cell">
+        <div class="dock-k">RESOLVE TITLE PACK</div>
+        <div class="dock-v">10 Trapezoidal .drfx</div>
+        <div class="dock-s">Mirror=0 &middot; 10 PNG Thumbs</div>
+      </div>
+      <div class="dock-cell">
+        <div class="dock-k">COMFYUI METAL MPS</div>
+        <div class="dock-v" id="dock-wf">11 Mac Canvases</div>
+        <div class="dock-s">28 Rules &middot; 25/25 Ungated HF</div>
+      </div>
+      <div class="dock-cell">
+        <div class="dock-k">DATA SOVEREIGNTY</div>
+        <div class="dock-v">0 Bytes Uploaded</div>
+        <div class="dock-s">Bound strictly to 127.0.0.1</div>
       </div>
     </section>
   </main>
@@ -1408,8 +1473,9 @@ GUI_HTML = r"""<!DOCTYPE html>
     }
     async function syncMonthlyDrop() {
       const log = document.getElementById('drop-log');
-      log.textContent = 'Syncing latest Monthly Drop manifest & MPS ruleset...';
-      const resp = await fetch('/api/sync-drop', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({license_key: document.getElementById('drop-key').value, api_base: document.getElementById('drop-url').value})});
+      const dropId = (document.getElementById('drop-month') || {}).value || '2027-01';
+      log.textContent = `Syncing Monthly Drop ${dropId} manifest & exclusive bundle...`;
+      const resp = await fetch('/api/sync-drop', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({license_key: document.getElementById('drop-key').value, drop_id: dropId, api_base: document.getElementById('drop-url').value})});
       const data = await resp.json();
       log.textContent = JSON.stringify(data, null, 2);
     }
@@ -1419,13 +1485,14 @@ GUI_HTML = r"""<!DOCTYPE html>
       document.getElementById('sys-pill').textContent = `${d.edition} | v${d.version} | 100% OFFLINE`;
       document.getElementById('doc-summary').textContent = JSON.stringify(d.system, null, 2);
       document.getElementById('wf-table').innerHTML = (d.workflows || []).map(w =>
-        `<tr><td style="font-family:var(--mono)">${w.id}</td><td>${w.min_ram_gb} GB</td><td>${w.models_count}</td><td class="${w.ui_ready ? 'tag-ok' : 'tag-fail'}">${w.ui_ready ? 'READY (Mac Validated)' : 'API ONLY'}</td></tr>`
+        `<tr><td class="mono">${w.id}</td><td>${w.min_ram_gb} GB</td><td>${w.models_count}</td><td class="${w.ui_ready ? 'tag-ok' : 'tag-fail'}">${w.ui_ready ? 'READY (Mac Validated)' : 'API ONLY'}</td></tr>`
       ).join('');
     }
     window.addEventListener('DOMContentLoaded', () => {
       document.getElementById('nle-src').value = SAMPLE_SRT;
       document.getElementById('wf-src').value = JSON.stringify(SAMPLE_WF, null, 2);
       loadDoctor();
+      compileNle();
     });
   </script>
 </body>
@@ -1506,7 +1573,7 @@ class StudioGUIHandler(BaseHTTPRequestHandler):
             if self.path == "/api/comfy-ui":
                 wf = body.get("workflow", body)
                 lint_sum = lint_comfy_workflow(wf)["summary"] if (HAS_PRO_CORE and lint_comfy_workflow) else {"note": "Core edition converter"}
-                ui_graph = convert_comfy_api_to_ui_canvas(wf, title="SiliconCraft Converted UI Canvas", note_text="Converted offline by INLUX SiliconCraft Local Studio v4.2.")
+                ui_graph = convert_comfy_api_to_ui_canvas(wf, title="SiliconCraft Converted UI Canvas", note_text="Converted offline by INLUX SiliconCraft Local Studio v4.5.")
                 self._send_json(200, {"ok": True, "lint_summary": lint_sum, "nodes_count": len(ui_graph["nodes"]), "links_count": len(ui_graph["links"]), "ui_canvas_workflow": ui_graph})
                 return
             if self.path == "/api/sync-drop":
@@ -1518,7 +1585,7 @@ class StudioGUIHandler(BaseHTTPRequestHandler):
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="INLUX SiliconCraft v4.2 Zero-Terminal 4-Tab Local Studio")
+    ap = argparse.ArgumentParser(description="INLUX SiliconCraft v4.5 Zero-Terminal 4-Tab Local Studio")
     ap.add_argument("--port", type=int, default=8410, help="Local port on 127.0.0.1 (default: 8410)")
     ap.add_argument("--no-browser", action="store_true", help="Do not auto-open browser (for headless tests)")
     args = ap.parse_args(argv)
